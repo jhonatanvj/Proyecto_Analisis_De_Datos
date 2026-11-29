@@ -48,3 +48,9 @@ Now every Bronze DAG ends by updating the Airflow Dataset `file:///opt/airflow/d
 |---|---|---|---|
 | manual | 21:59:57 | 21:59:57 | 22:00:26 |
 | hourly | 22:00:45 | 22:00:45 | 22:00:59 |
+
+## Earthquakes Silver rebuilt after the content-hash fix
+
+The governance KPI *duplicate rate* was 0.147 % (threshold 0 %). All the copies were earthquakes: 459 rows whose source sequence was `feed > fdsn > feed`. The hash flipped between the two USGS versions of the same event (A → B → A), so Silver let version A through twice. No copy appeared after the hash fix. The topic was rebuilt from the 261 Bronze files of both sources (`python scripts/reprocess_silver_source.py earthquakes`, 2 min 40 s): 292,082 unique earthquakes instead of 293,863 rows. The database load of the rebuilt file added 0 rows and rewrote 291,786 once with the new hash, and every count stayed the same. After the next Gold run the KPI is 0.000 % (pass).
+
+The *ingestion frequency* KPI stays in warning on purpose: it counts the hours of the last 7 days with a new real-time feed file, and the stack runs on a laptop that was off most of that week.
