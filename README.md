@@ -57,6 +57,8 @@ sources (HANS, USGS feed, GVP WFS, USGS Volcano Updates page)
 project database (PostgreSQL + PostGIS) -> Dash monitoring dashboard :8052 (read-only SQL)
 ```
 
+**Raw landing zone.** `datalake_bronze/` is the landing zone: one file per source and run, named `<source_id>_YYYYMMDD_HHMMSS.json`, never edited after it is written. Each file is a JSON envelope that keeps the response payload as received, with the URL, query parameters, HTTP status, retrieval time and the SHA-256 of the exact bytes received. This follows the Bronze format of Workshop 2 and differs from a byte-for-byte copy in two ways: JSON responses are stored parsed (same content, not the same whitespace), and the USGS Volcano Updates page is stored as the records scraped from it, not as HTML. The SHA-256 still proves what was received, and Silver and the database can be rebuilt from these files alone (`scripts/reprocess_silver_source.py`). Byte-for-byte copies were not kept because they would double the disk use (about 460 MB) without adding data that the pipeline reads.
+
 ## Quick start: from a clean state to the dashboards
 
 The exact sequence used to check the final delivery from a fresh clone. Each step is explained in the next section.
