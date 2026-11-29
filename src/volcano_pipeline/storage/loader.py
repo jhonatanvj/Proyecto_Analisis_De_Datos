@@ -132,6 +132,12 @@ def prep_eruptions(df: pd.DataFrame) -> Prepared:
     start = df["start_time"]
     df["start_month"] = start.dt.month.where(precision.isin(["day", "month"])).astype("Int64")
     df["start_day"] = start.dt.day.where(precision == "day").astype("Int64")
+    if "end_time" in df.columns:        # Silver files written before Workshop 4 have no end date
+        end_precision = df["end_precision"].astype("string")
+        end = df["end_time"]
+        df["end_year"] = end.dt.year.where(end_precision.isin(["day", "month", "year"])).astype("Int64")
+        df["end_month"] = end.dt.month.where(end_precision.isin(["day", "month"])).astype("Int64")
+        df["end_day"] = end.dt.day.where(end_precision == "day").astype("Int64")
     return Prepared(df)     # coordinates missing -> taken from the volcano table on load
 
 
@@ -253,11 +259,13 @@ STAGE_COLUMNS = {
     "volcanoes": [("record_id", "text"), ("content_hash", "text"), ("source_id", "text"), ("run_id", "int8"),
                   ("vnum", "int8"), ("name", "text"), ("country", "text"), ("primary_type", "text"),
                   ("last_eruption_year", "int8"), ("elevation_m", "int8"),
-                  ("latitude", "float8"), ("longitude", "float8")] + LINEAGE_COLS,
+                  ("latitude", "float8"), ("longitude", "float8"),
+                  ("usgs_region", "text"), ("subregion", "text"), ("observatory", "text")] + LINEAGE_COLS,
     "eruptions": [("record_id", "text"), ("content_hash", "text"), ("source_id", "text"), ("run_id", "int8"),
                   ("eruption_number", "int8"), ("vnum", "int8"), ("start_time", "timestamptz"),
                   ("time_precision", "text"), ("start_year", "int8"), ("start_month", "int8"), ("start_day", "int8"),
                   ("vei", "int8"), ("vei_missing", "bool"), ("activity_type", "text"),
+                  ("end_year", "int8"), ("end_month", "int8"), ("end_day", "int8"), ("is_continuing", "bool"),
                   ("latitude", "float8"), ("longitude", "float8")] + LINEAGE_COLS,
     "earthquakes": [("record_id", "text"), ("content_hash", "text"), ("source_id", "text"), ("run_id", "int8"),
                     ("usgs_id", "text"), ("event_time", "timestamptz"), ("updated_time", "timestamptz"),
@@ -346,12 +354,15 @@ ON CONFLICT (volcano_number, event_id) DO UPDATE SET distance_km = EXCLUDED.dist
 SQL = {
     "volcanoes": ["""
 WITH up AS (
-    INSERT INTO volcano (volcano_number, name, country, primary_type, elevation_m, last_eruption_year,
-                         latitude, longitude, is_holocene, source_id, gvp_db_version, content_hash,
-                         bronze_file, bronze_sha256, silver_processed_utc)
-    SELECT vnum, name, country, primary_type, elevation_m, last_eruption_year, latitude, longitude, true,
-           source_id, %(gvp_version)s, content_hash, bronze_file, bronze_sha256, processed_utc FROM stage
+    INSERT INTO volcano (volcano_number, name, country, region, subregion, observatory, primary_type,
+                         elevation_m, last_eruption_year, latitude, longitude, is_holocene, source_id,
+                         gvp_db_version, content_hash, bronze_file, bronze_sha256, silver_processed_utc)
+    SELECT vnum, name, country, usgs_region, subregion, observatory, primary_type, elevation_m,
+           last_eruption_year, latitude, longitude, true, source_id, %(gvp_version)s, content_hash,
+           bronze_file, bronze_sha256, processed_utc FROM stage
     ON CONFLICT (volcano_number) DO UPDATE SET
+        region = coalesce(EXCLUDED.region, volcano.region), subregion = coalesce(EXCLUDED.subregion, volcano.subregion),
+        observatory = coalesce(EXCLUDED.observatory, volcano.observatory),
         name = EXCLUDED.name, country = EXCLUDED.country, primary_type = EXCLUDED.primary_type,
         elevation_m = EXCLUDED.elevation_m, last_eruption_year = EXCLUDED.last_eruption_year,
         latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, is_holocene = true,
@@ -360,6 +371,9 @@ WITH up AS (
         bronze_sha256 = EXCLUDED.bronze_sha256, silver_processed_utc = EXCLUDED.silver_processed_utc
     WHERE volcano.content_hash IS DISTINCT FROM EXCLUDED.content_hash
        OR volcano.source_id IS DISTINCT FROM EXCLUDED.source_id
+       -- region and subregion come from the Workshop 4 Silver columns: fill rows loaded before them
+       OR (EXCLUDED.region IS NOT NULL AND volcano.region IS DISTINCT FROM EXCLUDED.region)
+       OR (EXCLUDED.subregion IS NOT NULL AND volcano.subregion IS DISTINCT FROM EXCLUDED.subregion)
     RETURNING volcano_number::text, source_id, (xmax = 0) AS is_new)
 INSERT INTO changed SELECT * FROM up""",
         "DELETE FROM volcano_earthquake WHERE volcano_number IN (SELECT key::int FROM changed)",
@@ -375,14 +389,24 @@ INSERT INTO changed SELECT * FROM up""",
     FROM stage s JOIN volcano v ON v.volcano_number = s.vnum"""),
         """
 INSERT INTO eruption (event_id, eruption_number, volcano_number, activity_type, vei,
-                      start_year, start_month, start_day, vei_missing)
+                      start_year, start_month, start_day, vei_missing, end_year, end_month, end_day, is_ongoing)
 SELECT s.record_id, s.eruption_number, s.vnum, s.activity_type, s.vei,
-       s.start_year, s.start_month, s.start_day, s.vei_missing
-FROM stage s JOIN changed c ON c.key = s.record_id
+       s.start_year, s.start_month, s.start_day, s.vei_missing, s.end_year, s.end_month, s.end_day, s.is_continuing
+FROM stage s JOIN event e ON e.event_id = s.record_id
 ON CONFLICT (event_id) DO UPDATE SET
     eruption_number = EXCLUDED.eruption_number, volcano_number = EXCLUDED.volcano_number,
     activity_type = EXCLUDED.activity_type, vei = EXCLUDED.vei, start_year = EXCLUDED.start_year,
-    start_month = EXCLUDED.start_month, start_day = EXCLUDED.start_day, vei_missing = EXCLUDED.vei_missing"""],
+    start_month = EXCLUDED.start_month, start_day = EXCLUDED.start_day, vei_missing = EXCLUDED.vei_missing,
+    end_year = EXCLUDED.end_year, end_month = EXCLUDED.end_month, end_day = EXCLUDED.end_day,
+    is_ongoing = EXCLUDED.is_ongoing
+-- every row of the file is compared (not only changed events), so columns added later are filled too
+WHERE (eruption.eruption_number, eruption.volcano_number, eruption.activity_type, eruption.vei,
+       eruption.start_year, eruption.start_month, eruption.start_day, eruption.vei_missing,
+       eruption.end_year, eruption.end_month, eruption.end_day, eruption.is_ongoing)
+  IS DISTINCT FROM
+      (EXCLUDED.eruption_number, EXCLUDED.volcano_number, EXCLUDED.activity_type, EXCLUDED.vei,
+       EXCLUDED.start_year, EXCLUDED.start_month, EXCLUDED.start_day, EXCLUDED.vei_missing,
+       EXCLUDED.end_year, EXCLUDED.end_month, EXCLUDED.end_day, EXCLUDED.is_ongoing)"""],
 
     "earthquakes": [
         _event_upsert(f"""

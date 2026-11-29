@@ -63,6 +63,18 @@ def test_eruption_month_and_day_follow_time_precision():
     assert day["start_day"].notna().all() and day["start_month"].notna().all()
     year = by_precision.get_group("year")
     assert year["start_month"].isna().all() and year["start_day"].isna().all()
+    assert "end_year" not in stage.columns      # Silver written before Workshop 4: no end date to load
+
+
+def test_eruption_end_date_follows_its_own_precision():
+    df = _sample("eruptions").head(3).copy()
+    df["end_time"] = pd.to_datetime(["1951-10-15", "1800-01-01", None], utc=True)
+    df["end_precision"] = ["day", "year", "unknown"]
+    df["is_continuing"] = [False, False, True]
+    stage = loader.prep_eruptions(df).stage
+    assert stage["end_year"].tolist() == [1951, 1800, pd.NA]
+    assert stage["end_month"].tolist() == [10, pd.NA, pd.NA]
+    assert stage["end_day"].tolist() == [15, pd.NA, pd.NA]
 
 
 def test_unknown_colour_code_becomes_null():
