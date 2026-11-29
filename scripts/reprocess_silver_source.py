@@ -2,7 +2,8 @@
 
 Deletes the Silver topic files of the source, its seen-index (_state/seen_<topic>.parquet) and its
 Bronze file names from the manifest, then processes those Bronze files again. Other sources are
-not touched. Pause the silver_processing DAG first (the script refuses if a Silver run was cut
+not touched. The earthquakes topic is fed by two sources (usgs_feed and usgs_fdsn), so it is
+rebuilt as a whole: pass `earthquakes` and the Bronze files of both are processed in time order. Pause the silver_processing DAG first (the script refuses if a Silver run was cut
 half way), e.g.:
 
     docker compose exec airflow-scheduler airflow dags pause silver_processing
@@ -23,7 +24,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 TOPIC_OF = {"usgs_hans_notices": "notices", "usgs_volcano_updates": "volcano_updates",
-            "usgs_hans": "alert_notices", "gvp_volcanoes": "volcanoes", "gvp_eruptions": "eruptions"}
+            "usgs_hans": "alert_notices", "gvp_volcanoes": "volcanoes", "gvp_eruptions": "eruptions",
+            "earthquakes": "earthquakes"}
+SOURCES_OF = {"earthquakes": ["usgs_feed", "usgs_fdsn"]}   # topics fed by more than one source
+
+
+def _stamp(path: Path) -> str:
+    return path.stem[-15:]   # YYYYMMDD_HHMMSS at the end of every Bronze file name
 
 
 def main() -> int:
@@ -44,7 +51,8 @@ def main() -> int:
     for p in removed:
         p.unlink()
     (sdir / f"seen_{topic}.parquet").unlink(missing_ok=True)
-    files = bronze_files(bronze, args.source_id)
+    sources = SOURCES_OF.get(args.source_id, [args.source_id])
+    files = sorted((f for s in sources for f in bronze_files(bronze, s)), key=_stamp)
     names = {p.name for p in files}
     manifest = sdir / "manifest.json"
     done = set(json.loads(manifest.read_text(encoding="utf-8"))) - names if manifest.exists() else set()
