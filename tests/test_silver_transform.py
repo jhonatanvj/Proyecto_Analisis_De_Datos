@@ -147,6 +147,24 @@ def test_fdsn_backfill_uses_the_earthquake_transform():
     assert topic == "earthquakes" and len(df) == 6 and set(df["nearest_vnum"]) == {332010}
 
 
+def test_feed_and_fdsn_copies_of_one_quake_share_the_hash():
+    # The feed and FDSN return the same event with different `detail` links. That link is not
+    # content: if it entered the hash, every poll would flag the quake as changed again.
+    feed = load_env("usgs_feed_20261116_010000.json")
+    fdsn = json.loads(json.dumps(feed))
+    fdsn["source_id"] = "usgs_fdsn"
+    for feat in fdsn["payload"]["features"]:
+        feat["properties"]["detail"] = f"https://earthquake.usgs.gov/fdsnws/event/1/query?eventid={feat['id']}"
+    _, a, _ = TRANSFORMS["usgs_feed"](feed, CTX)
+    _, b, _ = TRANSFORMS["usgs_fdsn"](fdsn, CTX)
+    assert a.set_index("record_id")["content_hash"].equals(b.set_index("record_id")["content_hash"])
+
+    changed = json.loads(json.dumps(feed))
+    changed["payload"]["features"][0]["properties"]["mag"] = 4.9
+    _, c, _ = TRANSFORMS["usgs_feed"](changed, CTX)
+    assert (a["content_hash"].values != c["content_hash"].values).sum() == 1
+
+
 def test_nearest_volcano_is_vectorized_and_correct():
     from volcano_pipeline.normalization.geo import haversine_km
     from volcano_pipeline.silver.transform import nearest_volcanoes

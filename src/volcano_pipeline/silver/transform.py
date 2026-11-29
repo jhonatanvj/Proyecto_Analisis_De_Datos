@@ -82,6 +82,15 @@ def nearest_volcanoes(lats, lons, coords: dict[int, tuple[float, float]],
     return best_v, best_d
 
 
+def _quake_hash(feat: dict) -> str:
+    """Content hash of a USGS feature without its `detail` link.
+
+    The real-time feed and FDSN share the event id but point `detail` to different URLs, so
+    hashing the raw feature made every poll see the same quake as changed."""
+    props = {k: v for k, v in (feat.get("properties") or {}).items() if k != "detail"}
+    return content_hash({**feat, "properties": props})
+
+
 def earthquakes_from_feed(envelope: dict, ctx: dict) -> tuple[str, pd.DataFrame, list[dict]]:
     src, rows, rejects, out_of_scope = envelope["source_id"], [], [], 0
     coords, radius = ctx.get("volcano_coords") or {}, ctx.get("radius_km", 30.0)
@@ -111,7 +120,7 @@ def earthquakes_from_feed(envelope: dict, ctx: dict) -> tuple[str, pd.DataFrame,
             rejects.append(_reject(src, "magnitude_out_of_range", feat))
             continue
         rows.append({
-            "record_id": f"usgs:{feat['id']}", "content_hash": content_hash(feat),
+            "record_id": f"usgs:{feat['id']}", "content_hash": _quake_hash(feat),
             "event_time": pd.to_datetime(p.get("time"), unit="ms", utc=True),
             "updated_time": pd.to_datetime(p.get("updated"), unit="ms", utc=True),
             "latitude": lat, "longitude": lon, "depth_km": depth, "mag": mag,
