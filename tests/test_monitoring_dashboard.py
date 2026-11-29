@@ -101,6 +101,16 @@ def test_cards_map_and_ranking():
     assert "Volcanoes above NORMAL" in cards and "'1'" in cards and "1.0 h" in cards
     fig = app_module.map_figure(snap, 7)
     assert [t.name for t in fig.data] == ["Earthquake (last 7 d)", "Volcano: WATCH", "Volcano: UNASSIGNED"]
+
+
+def test_day_filter_cuts_the_cards_and_the_map_alike():
+    snap = _snapshot()
+    old = snap.recent_quakes.assign(event_id="usgs:hv0", event_time=pd.Timestamp("2026-11-20 10:00", tz="UTC"))
+    snap.recent_quakes = pd.concat([snap.recent_quakes, old], ignore_index=True)
+    for days, expected in [(1, 1), (7, 1), (30, 2)]:
+        assert f"'{expected}'" in str(app_module.kpi_cards(snap, days)[1])
+        fig = app_module.map_figure(snap, days)
+        assert len(fig.data[0].lat) == expected and fig.layout.title.text.startswith(f"{expected} earthquake")
     assert list(app_module.ranking_figure(snap).data[0].y) == ["Kilauea"]
     assert any("Source:" in a.text for a in app_module.activity_figure(snap, CFG).layout.annotations)
 

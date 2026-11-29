@@ -89,11 +89,21 @@ def _hours_text(hours) -> str:
     return f"{hours / 24:.1f} days"
 
 
+def recent_quakes(snapshot: DbSnapshot, days: int) -> pd.DataFrame:
+    """Earthquakes of the last `days` days. The snapshot holds the longest window (30 d), so the
+    cards and the map cut it the same way when the day filter changes."""
+    quakes = snapshot.recent_quakes
+    if quakes.empty:
+        return quakes
+    cutoff = pd.Timestamp(snapshot.fetched_utc) - pd.Timedelta(days=days)
+    return quakes[pd.to_datetime(quakes["event_time"], utc=True) > cutoff]
+
+
 def kpi_cards(snapshot: DbSnapshot, days: int) -> list:
     """Current situation in four numbers."""
-    vol, quakes, health = snapshot.volcanoes, snapshot.recent_quakes, snapshot.health
+    vol, health = snapshot.volcanoes, snapshot.health
     elevated = int(vol["alert_level"].isin(ELEVATED_LEVELS).sum()) if not vol.empty else 0
-    near = int(quakes["vnum"].notna().sum()) if not quakes.empty else 0
+    near = len(recent_quakes(snapshot, days))
     last_success = None
     if not health.empty and health["last_success"].notna().any():
         last_success = (pd.Timestamp(snapshot.fetched_utc) - pd.to_datetime(health["last_success"].max(), utc=True)
@@ -113,14 +123,11 @@ def kpi_cards(snapshot: DbSnapshot, days: int) -> list:
 
 def map_figure(snapshot: DbSnapshot, days: int) -> go.Figure:
     """Earthquakes of the last days (size = magnitude) over every volcano coloured by its alert level."""
-    vol, quakes = snapshot.volcanoes, snapshot.recent_quakes
+    vol, q = snapshot.volcanoes, recent_quakes(snapshot, days)
     if vol.empty:
         return empty_figure("No volcanoes in the database yet: run ingest.py --mode historical")
     fig = go.Figure()
-    if not quakes.empty:
-        q = quakes.copy()
-        cutoff = pd.Timestamp(snapshot.fetched_utc) - pd.Timedelta(days=days)
-        q = q[pd.to_datetime(q["event_time"], utc=True) > cutoff]
+    if not q.empty:
         mag = q["magnitude"].astype(float).fillna(1.0)
         fig.add_trace(go.Scattermap(
             lat=q["latitude"], lon=q["longitude"], mode="markers", name=f"Earthquake (last {days} d)",
@@ -142,8 +149,9 @@ def map_figure(snapshot: DbSnapshot, days: int) -> go.Figure:
     fig.update_layout(map={"style": "carto-positron", "center": {"lat": 48, "lon": -165}, "zoom": 1.6},
                       legend={"orientation": "v", "x": 0.99, "xanchor": "right", "y": 0.98, "yanchor": "top",
                               "bgcolor": "rgba(255,255,255,0.85)"}, height=480)
-    return style_map(fig, f"Recent earthquakes and the official alert level of every US volcano (last {days} days)",
-                     SOURCE)
+    span = "day" if days == 1 else f"{days} days"
+    return style_map(fig, f"{len(q):,} earthquakes in the last {span} and the official alert level of every "
+                          "US volcano", SOURCE)
 
 
 def activity_figure(snapshot: DbSnapshot, cfg: dict) -> go.Figure:
