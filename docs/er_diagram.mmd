@@ -3,6 +3,8 @@ erDiagram
     SOURCE ||--|| INGESTION_STATE : "has watermark"
     SOURCE ||--o{ EVENT : "provides"
     INGESTION_RUN ||--o{ REJECTED_RECORD : "quarantines"
+    INGESTION_RUN ||--o{ EVENT : "first / last seen"
+    SILVER_LOAD_FILE ||--o{ INGESTION_RUN : "loaded by"
     EVENT ||--o{ EVENT_GROUP : "grouped in"
     EVENT ||--o| ERUPTION : "is a"
     EVENT ||--o| EARTHQUAKE : "is a"
@@ -11,74 +13,89 @@ erDiagram
     VOLCANO ||--o{ ERUPTION : "has"
     VOLCANO ||--o{ ACTIVITY_REPORT : "reported in"
     VOLCANO ||--o{ VOLCANO_ALERT : "alert notices"
-    VOLCANO ||--o{ VOLCANO_EARTHQUAKE : "near"
-    EARTHQUAKE ||--o{ VOLCANO_EARTHQUAKE : "near"
+    VOLCANO ||--o{ VOLCANO_EARTHQUAKE : "within 30 km"
+    EARTHQUAKE ||--o{ VOLCANO_EARTHQUAKE : "within 30 km"
+    VOLCANO |o--o{ VOLCANO_NOTICE : "notice texts"
+    VOLCANO |o--o{ VOLCANO_UPDATE : "scraped updates"
 
     SOURCE { text source_id PK
              text name
              text url
              text format
-             text license }
+             text license
+             text role }
     INGESTION_RUN { bigint run_id PK
+                    text source_id FK
                     text mode
                     timestamptz started
                     timestamptz finished
                     text status
                     int rows_in
                     int rows_new
+                    int rows_updated
                     int rows_rejected }
     INGESTION_STATE { text source_id PK
                       text watermark
                       timestamptz last_success
-                      text last_etag }
+                      bigint last_run_id FK }
+    SILVER_LOAD_FILE { text file_name PK
+                       text topic
+                       int rows_new
+                       bigint_array run_ids }
     EVENT { text event_id PK
             text source_id FK
             text event_type
             timestamptz event_time
+            text time_precision
             float latitude
             float longitude
+            geography geom
             float severity
             text severity_unit
             text raw_reference
-            char content_hash }
+            char content_hash
+            text bronze_file }
     EVENT_GROUP { text group_id PK
                   text event_id PK
                   text rule
                   float score }
     REJECTED_RECORD { bigint rejected_id PK
                       bigint run_id FK
+                      text source_id FK
                       text reason
                       jsonb payload }
     VOLCANO { int volcano_number PK
               text name
-              text country
+              text region
+              text subregion
+              text observatory
               text primary_type
               int elevation_m
               int last_eruption_year
-              float latitude
-              float longitude
-              bool is_holocene
-              text observatory }
+              geography geom
+              bool is_holocene }
     ERUPTION { text event_id PK
                int eruption_number UK
                int volcano_number FK
                smallint vei
                int start_year
+               int end_year
+               bool is_ongoing
                text activity_type }
     EARTHQUAKE { text event_id PK
                  text usgs_id UK
                  float magnitude
                  text mag_type
                  float depth_km
-                 text review_status }
+                 text review_status
+                 timestamptz source_updated
+                 bool is_outlier_any }
     VOLCANO_EARTHQUAKE { int volcano_number PK
                          text event_id PK
                          float distance_km }
     ACTIVITY_REPORT { text event_id PK
                       int volcano_number FK
-                      text volcano_name_raw
                       date week_start
-                      date week_end
                       text report_status }
     VOLCANO_ALERT { text event_id PK
                     int volcano_number FK
@@ -87,3 +104,16 @@ erDiagram
                     text color_code
                     text previous_alert_level
                     timestamptz sent_utc }
+    VOLCANO_NOTICE { text record_id PK
+                     int volcano_number FK
+                     text notice_type
+                     timestamptz sent_time
+                     text alert_level
+                     text text_clean
+                     text_array tokens }
+    VOLCANO_UPDATE { text record_id PK
+                     int volcano_number FK
+                     text record_type
+                     text alert_level
+                     timestamptz as_of_time
+                     text text_clean }
