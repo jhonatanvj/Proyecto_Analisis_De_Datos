@@ -39,7 +39,7 @@ None of these sources needs an API key. Full details (URLs, limits, watermarks, 
 | Bronze (raw JSON per source and run) | **running**: `bronze_ingestion` DAG, hourly | `datalake_bronze/<source>_YYYYMMDD_HHMMSS.json` |
 | Historical earthquakes (FDSN, 2010 → today) | **ready**: `bronze_backfill_fdsn` DAG, run by hand once | `datalake_bronze/usgs_fdsn_*.json` → Silver `earthquakes_*` |
 | Silver (clean Parquet per topic + quarantine) | **running**: `silver_processing` DAG, started by every Bronze run (Airflow Dataset), FileSensor checks for new files | `datalake_silver/<topic>_YYYYMMDD_HHMMSS.parquet` |
-| Project database (PostgreSQL + PostGIS, canonical model) | **loaded** from Silver by the `load_to_database` task of the Silver DAG and by `ingest.py` ([details](docs/database_handoff.md)) | service `project-db`, `sql/`, `src/volcano_pipeline/storage/loader.py` |
+| Project database (PostgreSQL + PostGIS, canonical model) | **loaded** from Silver by the `load_to_database` task of the Silver DAG and by `ingest.py` ([details](docs/database_guide.md)) | service `project-db`, `sql/`, `src/volcano_pipeline/storage/loader.py` |
 | Gold (governance + analytical summaries, PySpark) | **running**: `gold_processing` DAG, weekly (or by hand) | `datalake_gold/governance_*.parquet`, `storytelling_*.parquet` |
 | Dashboards (Plotly Dash) | **done**: governance `localhost:8050` and storytelling with the Volcano Activity Indicator `localhost:8051` read Gold (Workshop #4); monitoring `localhost:8052` reads the project database (final delivery) | `dashboard/` |
 
@@ -186,7 +186,7 @@ To reprocess Silver from the Bronze files, pause the DAGs and delete everything 
 
 ### 7. Project database (PostgreSQL + PostGIS)
 
-`docker compose up -d` also starts the `project-db` service and then `db-migrate`, which applies every `sql/*.sql` that is new or changed (`001` base schema, `002` Silver quality flags, lineage, `volcano_update` and the `silver_quality_indicators` view, `003` list of loaded Silver files, `004` Workshop 3 sources, `005` table `volcano_notice` with the HANS notice texts, `006` documents why `activity_report` is empty, `007` makes `volcano_earthquake` a true many-to-many link) and records it in `schema_migration`. SQL files must be idempotent; details in [`docs/database_handoff.md`](docs/database_handoff.md).
+`docker compose up -d` also starts the `project-db` service and then `db-migrate`, which applies every `sql/*.sql` that is new or changed (`001` base schema, `002` Silver quality flags, lineage, `volcano_update` and the `silver_quality_indicators` view, `003` list of loaded Silver files, `004` Workshop 3 sources, `005` table `volcano_notice` with the HANS notice texts, `006` documents why `activity_report` is empty, `007` makes `volcano_earthquake` a true many-to-many link) and records it in `schema_migration`. SQL files must be idempotent; details in [`docs/database_guide.md`](docs/database_guide.md).
 
 The last task of the `silver_processing` DAG (`load_to_database`) loads every new Silver file into the database: one transaction per file with the upserts, the `ingestion_run` row and the watermark in `ingestion_state`. To load what is already on disk without Airflow (for example the first time):
 
@@ -210,11 +210,11 @@ docker compose run --rm --no-deps -e PGDATABASE=volcano_test db-migrate
 VOLCANO_TEST_DSN=postgresql://volcano:<password>@localhost:5433/volcano_test python -m pytest tests/test_db_loader.py
 ```
 
-Connect from pgAdmin, DBeaver or any SQL client: host `localhost`, port `POSTGRES_PORT` (5432, or 5433 if a local PostgreSQL already uses 5432), database `volcano`, user `volcano`, password `POSTGRES_PASSWORD` from `.env`. Step by step, how to apply schema changes and next steps: [`docs/database_handoff.md`](docs/database_handoff.md).
+Connect from pgAdmin, DBeaver or any SQL client: host `localhost`, port `POSTGRES_PORT` (5432, or 5433 if a local PostgreSQL already uses 5432), database `volcano`, user `volcano`, password `POSTGRES_PASSWORD` from `.env`. Step by step, how to apply schema changes and next steps: [`docs/database_guide.md`](docs/database_guide.md).
 
 ### 8. Gold layer (PySpark, Workshop 3)
 
-The `gold_processing` DAG runs every Monday at 03:00 UTC (or *Trigger DAG* in the UI). It reads each Silver topic folder with `spark.read.parquet("datalake_silver/<topic>/")` in local mode and writes `datalake_gold/governance_YYYYMMDD_HHMMSS.parquet` and `datalake_gold/storytelling_YYYYMMDD_HHMMSS.parquet`. Both use one long format (`section, metric, dimension, period, value, unit, generated_utc`, see `src/volcano_pipeline/gold/contract.py`); to add a KPI or an aggregation, add a function to `gold/governance.py` or `gold/storytelling.py` (step by step: [`workshop_3/handoff_parts_2_3.md`](workshop_3/handoff_parts_2_3.md)). Work split: [`workshop_3/plan.md`](workshop_3/plan.md); Part 1 report notes: [`workshop_3/pipeline_improvements.md`](workshop_3/pipeline_improvements.md).
+The `gold_processing` DAG runs every Monday at 03:00 UTC (or *Trigger DAG* in the UI). It reads each Silver topic folder with `spark.read.parquet("datalake_silver/<topic>/")` in local mode and writes `datalake_gold/governance_YYYYMMDD_HHMMSS.parquet` and `datalake_gold/storytelling_YYYYMMDD_HHMMSS.parquet`. Both use one long format (`section, metric, dimension, period, value, unit, generated_utc`, see `src/volcano_pipeline/gold/contract.py`); to add a KPI or an aggregation, add a function to `gold/governance.py` or `gold/storytelling.py`. Pipeline improvements made from real data: [`workshop_3/pipeline_improvements.md`](workshop_3/pipeline_improvements.md).
 
 * Spark runs inside the Airflow image (Java 17 + PySpark 3.5.4). Give Docker Desktop about **6 GB of memory**; the Spark driver uses `SPARK_DRIVER_MEMORY` (1g by default).
 * Since Workshop 3 each Silver topic has its own folder (`datalake_silver/earthquakes/`...). A clone with Workshop 2 data moves its files once with `python scripts/migrate_silver_layout.py` (DAGs paused).
@@ -241,7 +241,7 @@ Three Dash apps start with the rest of the stack (`docker compose up -d --build`
 
 The monitoring app computes the indicator with the same rules as Gold (`gold/vai_rules.py` and the eruptive component of `gold/indicator.py`) on the database tables; on the same day both give the same score for every volcano. The database also scores the four volcanoes that only HANS lists (for example Yellowstone), which Gold leaves out because it starts from the GVP catalogue.
 
-All three read their data again with the *Refresh data* button or on their own every 5 minutes. To start only the dashboards: `docker compose up -d --build governance-dashboard storytelling-dashboard monitoring-dashboard`. Structure and how to add a chart: [`dashboard/README.md`](dashboard/README.md); work split: [`workshop_4/plan.md`](workshop_4/plan.md). The indicator's rules, parameters, validation and limitations: [`workshop_4/vai_indicator.md`](workshop_4/vai_indicator.md) and `notebooks/05_vai_validation.ipynb`; Silver/Gold changes made for it: [`workshop_4/integration_adjustments.md`](workshop_4/integration_adjustments.md).
+All three read their data again with the *Refresh data* button or on their own every 5 minutes. To start only the dashboards: `docker compose up -d --build governance-dashboard storytelling-dashboard monitoring-dashboard`. Structure and how to add a chart: [`dashboard/README.md`](dashboard/README.md). The indicator's rules, parameters, validation and limitations: [`workshop_4/vai_indicator.md`](workshop_4/vai_indicator.md) and `notebooks/05_vai_validation.ipynb`; Silver/Gold changes made for it: [`workshop_4/integration_adjustments.md`](workshop_4/integration_adjustments.md).
 
 The Volcano Activity Indicator is a monitoring aid that compares each volcano with its own past; it is not an eruption forecast.
 
@@ -287,7 +287,7 @@ The Volcano Activity Indicator is a monitoring aid that compares each volcano wi
 │                              #   06 governance figures, 07 storytelling figures (Seaborn)
 ├── scripts/                   # fetch_samples.py (W1), run_pipeline_local.py, collect_w2_samples.py (W2), db_migrate.sh,
 │                              #   reprocess_silver_source.py, migrate_silver_layout.py, preview_gold.py
-├── docs/                      # data dictionary, ER diagram, architecture, W1 report, database_handoff.md
+├── docs/                      # data dictionary, ER diagram, architecture, W1 report, database_guide.md
 ├── workshop_1/                # mapping, ingestion contract, samples, source status log
 ├── workshop_2/                # design, preprocessing spec, report, architecture, samples
 ├── workshop_3/                # Gold plan, governance KPIs, pipeline improvements, report
@@ -322,12 +322,12 @@ python ingest.py --mode status                                             # wat
 python ingest.py --mode historical --skip-fetch                            # no API calls: only load pending files
 ```
 
-Both loading modes are idempotent: Silver keeps only new or changed records, the loader skips Silver files already listed in `silver_load_file` and rewrites a row only when its content hash changed. Details: [`docs/database_handoff.md`](docs/database_handoff.md).
+Both loading modes are idempotent: Silver keeps only new or changed records, the loader skips Silver files already listed in `silver_load_file` and rewrites a row only when its content hash changed. Details: [`docs/database_guide.md`](docs/database_guide.md).
 
 ## Workshop deliverables
 
 * **Workshop #1:** project definition report ([`docs/project_definition.tex`](docs/project_definition.tex) — build with `pdflatex project_definition.tex`, run twice) and [`workshop_1/`](workshop_1/): mapping table, ingestion contract, samples, source status log. Also the notebook, the ER diagram ([`docs/er_diagram.png`](docs/er_diagram.png)) and the draft DDL ([`sql/001_schema_draft.sql`](sql/001_schema_draft.sql)).
 * **Workshop #2:** [`workshop_2/`](workshop_2/): report ([`report.tex`](workshop_2/report.tex)), preprocessing pipeline ([`preprocessing.md`](workshop_2/preprocessing.md)), design, architecture diagram and output samples (Bronze JSON, Silver Parquet, quarantine). Code: [`docker-compose.yml`](docker-compose.yml), [`airflow/dags/bronze_ingestion_dag.py`](airflow/dags/bronze_ingestion_dag.py), [`airflow/dags/silver_processing_dag.py`](airflow/dags/silver_processing_dag.py), `src/volcano_pipeline/{bronze,silver}`. Notebook: [`notebooks/02_silver_exploration.ipynb`](notebooks/02_silver_exploration.ipynb).
-* **Workshop #3:** [`workshop_3/`](workshop_3/): report ([`report.pdf`](workshop_3/report.pdf), [`report.tex`](workshop_3/report.tex)), work split ([`plan.md`](workshop_3/plan.md)), pipeline improvements from real data ([`pipeline_improvements.md`](workshop_3/pipeline_improvements.md)), governance KPIs ([`governance.md`](workshop_3/governance.md)). Code: `src/volcano_pipeline/gold/`, [`airflow/dags/gold_processing_dag.py`](airflow/dags/gold_processing_dag.py), FDSN incremental and HANS notices in `src/volcano_pipeline/bronze/`, event groups in `src/volcano_pipeline/storage/event_groups.py`.
-* **Workshop #4:** [`workshop_4/`](workshop_4/): report ([`report.pdf`](workshop_4/report.pdf), [`report.tex`](workshop_4/report.tex)), work split ([`plan.md`](workshop_4/plan.md)), Volcano Activity Indicator ([`vai_indicator.md`](workshop_4/vai_indicator.md)), integration adjustments ([`integration_adjustments.md`](workshop_4/integration_adjustments.md)), figures. Code: [`dashboard/`](dashboard/), `src/volcano_pipeline/gold/{indicator,vai_rules}.py`. Notebooks 05-07.
+* **Workshop #3:** [`workshop_3/`](workshop_3/): report ([`report.pdf`](workshop_3/report.pdf), [`report.tex`](workshop_3/report.tex)), pipeline improvements from real data ([`pipeline_improvements.md`](workshop_3/pipeline_improvements.md)), governance KPIs ([`governance.md`](workshop_3/governance.md)). Code: `src/volcano_pipeline/gold/`, [`airflow/dags/gold_processing_dag.py`](airflow/dags/gold_processing_dag.py), FDSN incremental and HANS notices in `src/volcano_pipeline/bronze/`, event groups in `src/volcano_pipeline/storage/event_groups.py`.
+* **Workshop #4:** [`workshop_4/`](workshop_4/): report ([`report.pdf`](workshop_4/report.pdf), [`report.tex`](workshop_4/report.tex)), Volcano Activity Indicator ([`vai_indicator.md`](workshop_4/vai_indicator.md)), integration adjustments ([`integration_adjustments.md`](workshop_4/integration_adjustments.md)), figures. Code: [`dashboard/`](dashboard/), `src/volcano_pipeline/gold/{indicator,vai_rules}.py`. Notebooks 05-07.
 * **Final delivery:** data dictionary ([`docs/data_dictionary.md`](docs/data_dictionary.md)), validation from a fresh clone and a clean database ([`docs/final_validation.md`](docs/final_validation.md)); the final commit is tagged `v1.0-final`.

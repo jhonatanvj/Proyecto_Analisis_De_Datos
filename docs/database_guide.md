@@ -1,4 +1,4 @@
-# Project database: how it is loaded and what is left
+# Project database guide: how it is loaded and maintained
 
 Status on 2026-11-19: **loaded**. The `project-db` container starts with the rest of the stack and creates the schema. The Silver DAG loads every new Silver file into it (task `load_to_database`), and `ingest.py` does the same from the command line. First full load: 169 volcanoes, 1,281 eruptions, 291,439 earthquakes, 54 HANS notices, 9 Volcano Updates and 2,019 rejected records, in about 90 s.
 
@@ -8,7 +8,7 @@ The course project document (final delivery, 30%) asks for:
 
 * PostgreSQL + PostGIS with the common tables `source`, `ingestion_run`, `ingestion_state`, `event`, `event_group` and `rejected_record`, plus volcano domain tables.
 * `python ingest.py --mode historical | incremental | status`, idempotent, with a watermark per source that advances in the same transaction as the data.
-* A dashboard on `localhost:8050` that reads only from the database or its views.
+* A dashboard that reads only from the database or its views: `dashboard/monitoring_app.py`, http://localhost:8052.
 
 The Workshop 3 document asks for a Gold layer of Parquet files built with PySpark. The plan is to keep both: Silver Parquet → Gold Parquet for Spark, and Silver Parquet → database for `ingest.py` and the dashboard.
 
@@ -138,7 +138,7 @@ docker compose run --rm -e PGDATABASE=volcano_test db-migrate
 VOLCANO_TEST_DSN="host=localhost port=5433 dbname=volcano_test user=volcano password=..." pytest tests/test_db_loader.py
 ```
 
-## Resolved since this hand-off
+## History of the open items
 
 * Many-to-many `volcano_earthquake` with `ST_DWithin` (2026-11-29, `sql/007`).
 * `event_group` is filled by two matching rules (Workshop 3, `storage/event_groups.py`).

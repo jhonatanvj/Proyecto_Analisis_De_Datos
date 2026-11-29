@@ -555,7 +555,7 @@ def ensure_schema(cur) -> None:
                 "to_regclass('public.volcano_notice')")
     if None in cur.fetchone():
         raise SchemaMissing("project database is missing loader tables: run `docker compose up -d db-migrate` "
-                            "(applies sql/*.sql, see docs/database_handoff.md)")
+                            "(applies sql/*.sql, see docs/database_guide.md)")
 
 
 def loaded_files(cur) -> set[str]:

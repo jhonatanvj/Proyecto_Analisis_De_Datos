@@ -140,7 +140,7 @@ services:
   # (docker compose up -d); alone: docker compose up -d project-db db-migrate
   # The schema comes from sql/*.sql, applied by the db-migrate service below on every start.
   # From the host (pgAdmin, DBeaver, psql): localhost:${POSTGRES_PORT}, db/user/password from .env.
-  # More: docs/database_handoff.md
+  # More: docs/database_guide.md
   project-db:
     image: postgis/postgis:16-3.4
     environment:
@@ -226,5 +226,5 @@ services:
 volumes:
   airflow-metadata:
   project-db-data:
-    # fixed name so the reset command in docs/database_handoff.md works in any clone folder
+    # fixed name so the reset command in docs/database_guide.md works in any clone folder
     name: volcano_project_db_data
