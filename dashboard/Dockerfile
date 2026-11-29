@@ -1,4 +1,5 @@
-# Image for both Dash apps (services governance-dashboard and storytelling-dashboard).
+# Image for the three Dash apps (services governance-dashboard, storytelling-dashboard and
+# monitoring-dashboard).
 # The code is mounted as a volume, not copied, so dashboard changes need no rebuild.
 FROM python:3.11-slim
 

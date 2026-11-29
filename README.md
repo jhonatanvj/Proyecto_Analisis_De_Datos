@@ -41,7 +41,7 @@ None of these sources needs an API key. Full details (URLs, limits, watermarks, 
 | Silver (clean Parquet per topic + quarantine) | **running**: `silver_processing` DAG, started by every Bronze run (Airflow Dataset), FileSensor checks for new files | `datalake_silver/<topic>_YYYYMMDD_HHMMSS.parquet` |
 | Project database (PostgreSQL + PostGIS, canonical model) | **loaded** from Silver by the `load_to_database` task of the Silver DAG and by `ingest.py` ([details](docs/database_handoff.md)) | service `project-db`, `sql/`, `src/volcano_pipeline/storage/loader.py` |
 | Gold (governance + analytical summaries, PySpark) | **running**: `gold_processing` DAG, weekly (or by hand) | `datalake_gold/governance_*.parquet`, `storytelling_*.parquet` |
-| Dashboards (Plotly Dash, read Gold only) | **done** (Workshop #4): governance `localhost:8050`, storytelling with the Volcano Activity Indicator `localhost:8051` | `dashboard/` |
+| Dashboards (Plotly Dash) | **done**: governance `localhost:8050` and storytelling with the Volcano Activity Indicator `localhost:8051` read Gold (Workshop #4); monitoring `localhost:8052` reads the project database (final delivery) | `dashboard/` |
 
 ## Architecture
 
@@ -53,7 +53,8 @@ sources (HANS, USGS feed, GVP WFS, USGS Volcano Updates page)
    -> silver_processing DAG (after each Bronze run: FileSensor -> pandas preprocessing -> database load)
                                                                      -> datalake_silver/*.parquet (+ quarantine/)
    -> gold_processing DAG (weekly, PySpark)                          -> datalake_gold/{governance,storytelling}_*.parquet
-   -> Dash dashboards (pandas reads Gold only): governance :8050, storytelling :8051
+   -> Dash dashboards on Gold (pandas): governance :8050, storytelling :8051
+project database (PostgreSQL + PostGIS) -> Dash monitoring dashboard :8052 (read-only SQL)
 ```
 
 ## Quick start: from a clean state to the dashboards
@@ -78,7 +79,7 @@ docker compose exec airflow-scheduler airflow dags unpause gold_processing     #
 docker compose exec airflow-scheduler airflow dags trigger gold_processing     # Gold summaries for the dashboards (~4 min)
 ```
 
-Then open http://localhost:8050 (governance) and http://localhost:8051 (storytelling and the Volcano Activity Indicator); press *Refresh data* if they were open before Gold existed. Airflow (http://localhost:8080, user and password `airflow`) keeps the incremental sources up to date every hour once the DAGs are unpaused.
+Then open http://localhost:8052 (monitoring dashboard on the database: it shows the data as soon as `ingest.py` has loaded it), http://localhost:8050 (governance) and http://localhost:8051 (storytelling and the Volcano Activity Indicator); press *Refresh data* on the last two if they were open before Gold existed. Airflow (http://localhost:8080, user and password `airflow`) keeps the incremental sources up to date every hour once the DAGs are unpaused.
 
 * The full historical load downloads about 365,000 FDSN events (350 MB) and takes tens of minutes; `--start 2021-01-01` loads five years in a fraction of the time.
 * Running `historical` or `incremental` twice in a row creates no duplicate rows and leaves the counts unchanged: the loader skips Silver files it has already loaded and rewrites a row only when its content hash changed.
@@ -226,16 +227,19 @@ docker compose exec airflow-scheduler airflow dags trigger gold_processing    # 
 docker compose run --rm airflow-scheduler python -m pytest -q               # all tests, Spark included
 ```
 
-### 9. Dashboards (Plotly Dash, Workshop 4)
+### 9. Dashboards (Plotly Dash, Workshop 4 and final delivery)
 
-Two separate Dash apps read the latest Gold Parquet files with pandas, never Silver, the database or an API. `docker compose up -d --build` starts both with the rest of the stack; until the Gold DAG has run once they show "no Gold data yet".
+Three Dash apps start with the rest of the stack (`docker compose up -d --build`). The two Workshop 4 apps read the latest Gold Parquet files with pandas, as that workshop asked; until the Gold DAG has run once they show "no Gold data yet". The course project asks for a monitoring dashboard that reads only the database or its views, so the monitoring app is the same project on PostgreSQL: a read-only connection to `project-db`, no Parquet file.
 
 | App | Audience | URL | Start without Docker |
 |---|---|---|---|
 | Governance | data team: quality KPIs of the pipeline | http://localhost:8050 | `python -m dashboard.governance_app` |
 | Storytelling | emergency-management analyst: which volcanoes show unusual activity, with the Volcano Activity Indicator (map, ranking by region, history per volcano) | http://localhost:8051 | `python -m dashboard.storytelling_app` |
+| Monitoring (database) | emergency-management analyst and data team: current situation, map of recent earthquakes and alert levels, weekly activity per region, Volcano Activity Indicator, historical versus current per volcano, newest records, data health (last run, watermark age, rejected records) | http://localhost:8052 | `python -m dashboard.monitoring_app` (needs `src` on `PYTHONPATH`) |
 
-Both pick up a newer Gold file with the *Refresh data* button or on their own every 5 minutes. To start only the dashboards: `docker compose up -d --build governance-dashboard storytelling-dashboard`. Structure and how to add a chart: [`dashboard/README.md`](dashboard/README.md); work split: [`workshop_4/plan.md`](workshop_4/plan.md). The indicator's rules, parameters, validation and limitations: [`workshop_4/vai_indicator.md`](workshop_4/vai_indicator.md) and `notebooks/05_vai_validation.ipynb`; Silver/Gold changes made for it: [`workshop_4/integration_adjustments.md`](workshop_4/integration_adjustments.md).
+The monitoring app computes the indicator with the same rules as Gold (`gold/vai_rules.py` and the eruptive component of `gold/indicator.py`) on the database tables; on the same day both give the same score for every volcano. The database also scores the four volcanoes that only HANS lists (for example Yellowstone), which Gold leaves out because it starts from the GVP catalogue.
+
+All three read their data again with the *Refresh data* button or on their own every 5 minutes. To start only the dashboards: `docker compose up -d --build governance-dashboard storytelling-dashboard monitoring-dashboard`. Structure and how to add a chart: [`dashboard/README.md`](dashboard/README.md); work split: [`workshop_4/plan.md`](workshop_4/plan.md). The indicator's rules, parameters, validation and limitations: [`workshop_4/vai_indicator.md`](workshop_4/vai_indicator.md) and `notebooks/05_vai_validation.ipynb`; Silver/Gold changes made for it: [`workshop_4/integration_adjustments.md`](workshop_4/integration_adjustments.md).
 
 The Volcano Activity Indicator is a monitoring aid that compares each volcano with its own past; it is not an eruption forecast.
 
@@ -243,7 +247,7 @@ The Volcano Activity Indicator is a monitoring aid that compares each volcano wi
 
 | Symptom | Fix |
 |---|---|
-| `port is already allocated` on 8080, 5432, 8050 or 8051 | Another program uses the port. Stop it, or set `POSTGRES_PORT`, `GOVERNANCE_PORT` or `STORYTELLING_PORT` in `.env` (8080: change the left side of `ports:` in `docker-compose.yml`) |
+| `port is already allocated` on 8080, 5432, 8050, 8051 or 8052 | Another program uses the port. Stop it, or set `POSTGRES_PORT`, `GOVERNANCE_PORT`, `STORYTELLING_PORT` or `MONITORING_PORT` in `.env` (8080: change the left side of `ports:` in `docker-compose.yml`) |
 | Webserver keeps restarting, or the UI is very slow | Give Docker more memory (4 GB+) |
 | A DAG shows "Broken DAG" | `docker compose exec airflow-scheduler airflow dags list-import-errors` |
 | Task logs | UI → DAG → Grid → task → Logs, or the `airflow/logs/` folder |
@@ -270,11 +274,12 @@ The Volcano Activity Indicator is a monitoring aid that compares each volcano wi
 │   └── storage/               # raw landing zone, database connection, Silver -> PostgreSQL loader, event groups
 ├── airflow/                   # Dockerfile, requirements, dags/ (bronze_ingestion, silver_processing, gold_processing,
 │                              #   bronze_backfill_fdsn, bronze_backfill_hans_notices)
-├── docker-compose.yml         # Airflow stack, PostGIS project database, both dashboards
+├── docker-compose.yml         # Airflow stack, PostGIS project database, the three dashboards
 ├── datalake_bronze/ datalake_silver/ datalake_gold/   # data lake layers (git-ignored)
 ├── data/raw/                  # raw landing zone (git-ignored)
 ├── sql/                       # DDL 001-007, applied by the db-migrate service (scripts/db_migrate.sh)
-├── dashboard/                 # Dash apps (Workshop #4): governance_app.py (:8050), storytelling_app.py (:8051), common/
+├── dashboard/                 # Dash apps: governance_app.py (:8050) and storytelling_app.py (:8051) on Gold,
+│                              #   monitoring_app.py (:8052) on the database, common/
 ├── tests/ and tests/fixtures/ # pytest + recorded responses
 ├── notebooks/                 # 01 sources, 02 Silver, 03 data quality, 04 Gold preview, 05 VAI validation,
 │                              #   06 governance figures, 07 storytelling figures (Seaborn)

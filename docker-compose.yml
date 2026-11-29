@@ -1,6 +1,7 @@
 # Local stack: Airflow pipeline (Workshop 2-3), project database and the two dashboards (Workshop 4).
 #   docker compose up -d --build      then open http://localhost:8080 (Airflow),
-#   http://localhost:8050 (governance dashboard) and http://localhost:8051 (storytelling dashboard)
+#   http://localhost:8050 (governance dashboard), http://localhost:8051 (storytelling dashboard)
+#   and http://localhost:8052 (monitoring dashboard on the project database)
 # Based on the official Airflow 2.10 compose file, reduced to LocalExecutor: tasks run as
 # subprocesses of the scheduler, so no Celery worker or Redis is needed on one machine.
 
@@ -196,6 +197,31 @@ services:
     command: python -m dashboard.storytelling_app
     ports:                    # replaces the 8050 mapping inherited from the anchor
       - "${STORYTELLING_PORT:-8051}:8051"
+
+  # Final delivery: the same project on the database instead of Gold (the course project asks for a
+  # dashboard that reads only the database or its views). Read-only connection to project-db; the
+  # indicator settings come from config/sources.yaml and its rules from src/ (both mounted).
+  #   monitoring:   http://localhost:8052     (MONITORING_PORT in .env)
+  monitoring-dashboard:
+    <<: *dashboard-common
+    command: python -m dashboard.monitoring_app
+    ports:
+      - "${MONITORING_PORT:-8052}:8052"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_HOST: project-db
+      POSTGRES_PORT: "5432"
+      MONITORING_PORT: "8052"   # port inside the container; .env only changes the host side
+      PYTHONPATH: /app:/app/src
+    volumes:
+      - ./dashboard:/app/dashboard:ro
+      - ./src:/app/src:ro
+      - ./config:/app/config:ro
+    depends_on:
+      project-db:
+        condition: service_healthy
 
 volumes:
   airflow-metadata:
