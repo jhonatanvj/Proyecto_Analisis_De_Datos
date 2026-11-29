@@ -51,7 +51,7 @@ class SchemaMissing(RuntimeError):
     pass
 
 
-# --------------------------------------------------------------------------- files and sources
+# files and sources
 
 def silver_files(silver_dir: Path) -> list[tuple[str, str, Path]]:
     """(topic, load name, path) for every Silver file, in load order.
@@ -79,7 +79,7 @@ def source_of(bronze_file: str | None, default: str | None = None) -> str | None
     return m.group("source") if m else default
 
 
-# --------------------------------------------------------------------------- row preparation
+# row preparation
 # Pure functions (no database): Silver DataFrame -> staging DataFrame + rejected rows.
 
 @dataclass
@@ -218,7 +218,7 @@ def extra_volcanoes(cfg: dict) -> list[dict]:
     return list(_source_cfg(cfg, "usgs_hans").get("extra_volcanoes") or [])
 
 
-# --------------------------------------------------------------------------- COPY helpers
+# COPY helpers
 
 def py_values(series: pd.Series) -> list:
     """Column values as plain Python objects (psycopg does not adapt numpy scalars)."""
@@ -301,7 +301,7 @@ STAGE_COLUMNS = {
 }
 REJECT_COLUMNS = STAGE_COLUMNS["quarantine"]
 
-# --------------------------------------------------------------------------- SQL per topic
+# SQL per topic
 # Every statement reads the staging table "stage". Statements that write domain rows end by
 # filling the temp table "changed" (event_id/record_id, source_id, is_new) used for the counts.
 
@@ -548,7 +548,7 @@ FROM stage s LEFT JOIN source src ON src.source_id = s.source_id"""],
 }
 
 
-# --------------------------------------------------------------------------- database side
+# database side
 
 def ensure_schema(cur) -> None:
     cur.execute("SELECT to_regclass('public.silver_load_file'), to_regclass('public.volcano_update'), "

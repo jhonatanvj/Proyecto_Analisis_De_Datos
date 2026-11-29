@@ -85,7 +85,7 @@ def fetch_window(session, base_url: str, start: datetime, end: datetime | None,
     return notices, raw, status
 
 
-# --------------------------------------------------------------------------- notice text
+# notice text
 
 _SECTION = re.compile(r"^\s*([A-Z][A-Za-z0-9 /&-]{2,45}):\s*(.*)$")
 # labels of the observatory's own assessment, newest format first; older notices (2010-2019) use

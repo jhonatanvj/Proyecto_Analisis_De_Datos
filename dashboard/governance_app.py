@@ -57,7 +57,7 @@ FIELD_LABELS = {"earthquakes.mag": "Magnitude", "earthquakes.depth_km": "Depth (
 SCHEDULE_MAX_AGE = "a day (twice the schedule interval if longer)"
 
 
-# ------------------------------------------------------------------------------- helpers
+# helpers
 
 def fmt(value: float | None, unit: str = "") -> str:
     """Readable number: thousands separators, few decimals, small percentages kept visible."""
@@ -108,7 +108,7 @@ def threshold_text(row) -> str:
     return f"{'≤' if row['rule'] == 'max' else '≥'} {fmt(row['threshold'], row['unit'])}"
 
 
-# ---------------------------------------------------------------------------- components
+# components
 
 def kpi_cards(snapshot: GoldSnapshot) -> list:
     """One card per headline KPI: label, value, pass / warning badge and the threshold."""
@@ -279,7 +279,7 @@ def filter_options(snapshot: GoldSnapshot) -> tuple[list[str], list[str]]:
     return sources, topics
 
 
-# ----------------------------------------------------------------------------------- app
+# app
 
 def create_app(gold_folder: Path | None = None) -> Dash:
     app = Dash(__name__, title=TITLE, external_stylesheets=[dbc.themes.FLATLY])

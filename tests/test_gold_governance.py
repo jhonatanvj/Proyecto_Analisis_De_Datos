@@ -208,7 +208,7 @@ def test_build_governance_on_the_silver_samples_has_every_section(spark, silver_
                     "freshness", "ingestion_frequency"} | ({"text_length"} if "text_length" in kpis else set())
 
 
-# ------------------------------------------------------------------------------ Workshop 4
+# Workshop 4
 
 def test_data_health_per_source(spark):
     from volcano_pipeline.gold.governance import data_health

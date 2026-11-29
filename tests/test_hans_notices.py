@@ -71,7 +71,7 @@ def _by_type(cd: str, obs: str) -> dict:
     return next(n for n in NOTICES if n["noticeTypeCd"] == cd and n["obsAbbr"] == obs)
 
 
-# --------------------------------------------------------------------------- source parsing
+# source parsing
 
 def test_search_reads_pages_until_a_short_page():
     session = FakeSession([[NOTICES[0]] * 20, [NOTICES[1]] * 20, [NOTICES[2]] * 3])
@@ -108,7 +108,7 @@ def test_highest_level_wins_when_a_notice_covers_several_volcanoes():
     assert hans_notices.highest(hans_notices._LEVEL, text, hans_notices.ALERT_LEVELS) == "WATCH"
 
 
-# --------------------------------------------------------------------------- Bronze
+# Bronze
 
 def test_first_incremental_window_then_watermark_with_overlap(tmp_path):
     start, end = bronze_notices.incremental_window(CFG, tmp_path, NOW)
@@ -150,7 +150,7 @@ def test_backfill_skips_months_already_loaded(tmp_path):
     assert bronze_notices.read_watermark(tmp_path) is not None
 
 
-# --------------------------------------------------------------------------- Silver
+# Silver
 
 def _silver(notices=NOTICES):
     env = build_envelope("usgs_hans_notices", "u", {}, 200, b"x", notices, NOW)

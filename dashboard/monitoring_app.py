@@ -52,7 +52,7 @@ def _load_cfg() -> dict:
     return load_config()
 
 
-# ----------------------------------------------------------------------------------- pieces
+# pieces
 
 def header(snapshot: DbSnapshot) -> dbc.Container:
     return dbc.Container(dbc.Row([
@@ -305,7 +305,7 @@ def volcano_options(snapshot: DbSnapshot) -> list[dict]:
     return [{"label": f"{r.name} ({r.region})", "value": int(r.vnum)} for r in snapshot.vai.itertuples(index=False)]
 
 
-# ----------------------------------------------------------------------------------- app
+# app
 
 def create_app(cfg: dict | None = None, fetch=fetch_snapshot, history=volcano_history) -> Dash:
     """fetch(cfg, recent_days=...) -> DbSnapshot and history(cfg, vnum) -> weekly counts; the tests

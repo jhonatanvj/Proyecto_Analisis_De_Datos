@@ -67,7 +67,7 @@ RUNS_PER_DAY = {"0 * * * *": 24.0, "@hourly": 24.0, "*/15 * * * *": 24.0,   # br
                 "0 */6 * * *": 4.0, "@daily": 1.0, "@monthly": 1 / 30}
 
 
-# ---------------------------------------------------------------------------------------- helpers
+# helpers
 
 def _union(parts: list):
     parts = [p for p in parts if p is not None]
@@ -122,7 +122,7 @@ def _rows(df, section: str, unit: str):
     return df.select(F.lit(section).alias("section"), *cols, F.lit(unit).alias("unit"))
 
 
-# ------------------------------------------------------------------------------------ volume (ops)
+# volume (ops)
 
 def volume_total(spark, silver: dict):
     rows = [(topic, float(df.count())) for topic, df in silver.items() if df is not None]
@@ -157,7 +157,7 @@ def volume_weekly(spark, silver: dict):
     return _union(parts)
 
 
-# ----------------------------------------------------------------------------- data-quality KPIs
+# data-quality KPIs
 
 def null_rate(spark, silver: dict):
     """% missing per field: null, blank string or empty list (findings F01-F05)."""
@@ -387,7 +387,7 @@ def text_length(spark, silver: dict):
         if out is not None else None
 
 
-# --------------------------------------------------------------------------- timeliness (ops)
+# timeliness (ops)
 
 def freshness(spark, silver: dict):
     """Hours since the newest Bronze file that reached Silver, per source (finding F24)."""
@@ -479,7 +479,7 @@ KPIS = [volume_total, volume_weekly, null_rate, duplicate_rate, schema_complianc
         outlier_rate, text_length, freshness, ingestion_frequency, data_health]
 
 
-# ------------------------------------------------------------------------- kpi_summary (W4)
+# kpi_summary (W4)
 
 def _thresholds() -> dict:
     from ..config import load_config
