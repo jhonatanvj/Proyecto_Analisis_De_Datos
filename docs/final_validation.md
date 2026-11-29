@@ -34,3 +34,17 @@ The quakes of the real-time feed were already in the database from FDSN (same `u
 ## Run on the working database (all history since 2010)
 
 On the team database, two incremental runs one after the other gave 229 new rows (204 earthquakes, 3 alert notices, 7 Volcano Updates, 8 notice texts) and then 0 new rows with identical counts in every table. Totals: 293,423 events, 292,081 earthquakes, 377,899 earthquake–volcano links, 16,564 notice texts, 2,241 rejected records.
+
+## Silver scheduling fix (Bronze → Silver latency)
+
+Until 2026-11-29 Silver ran at minute 15 of every hour and its FileSensor waited up to 40 min. The Airflow history showed two problems:
+
+* A Silver run that started late (after the stack was started, for example at 23:40) waited past the next hour and took the files of the 00:00 Bronze run. The 00:15 run then found nothing, waited 40 min and ended as skipped (2026-11-25 00:15, 2026-11-19 14:15).
+* Bronze triggered by hand had to wait for the next minute 15, up to 45 min, before Silver processed it. That was a problem for a live demonstration.
+
+Now every Bronze DAG ends by updating the Airflow Dataset `bronze_files`, and `silver_processing` is scheduled on it. The FileSensor still checks for new files, with a 5 min timeout. Measured on the running stack:
+
+| Bronze run | Bronze ended | Silver started | Silver ended (data in the database) |
+|---|---|---|---|
+| manual | 21:59:57 | 21:59:57 | 22:00:26 |
+| hourly | 22:00:45 | 22:00:45 | 22:00:59 |
