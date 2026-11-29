@@ -276,7 +276,7 @@ The Volcano Activity Indicator is a monitoring aid that compares each volcano wi
 │                              #   bronze_backfill_fdsn, bronze_backfill_hans_notices)
 ├── docker-compose.yml         # Airflow stack, PostGIS project database, the three dashboards
 ├── datalake_bronze/ datalake_silver/ datalake_gold/   # data lake layers (git-ignored)
-├── data/raw/                  # raw landing zone (git-ignored)
+├── data/raw/                  # Workshop 1 raw downloads (git-ignored); the pipeline lands raw data in datalake_bronze/
 ├── sql/                       # DDL 001-007, applied by the db-migrate service (scripts/db_migrate.sh)
 ├── dashboard/                 # Dash apps: governance_app.py (:8050) and storytelling_app.py (:8051) on Gold,
 │                              #   monitoring_app.py (:8052) on the database, common/
