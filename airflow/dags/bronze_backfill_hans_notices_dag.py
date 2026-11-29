@@ -22,6 +22,7 @@ import pendulum
 from airflow.decorators import dag, task
 from airflow.models.param import Param
 
+from lake_datasets import BRONZE_FILES
 from volcano_pipeline.bronze.fdsn_backfill import parse_day
 from volcano_pipeline.bronze.hans_notices import SOURCE_ID, run_backfill
 from volcano_pipeline.config import datalake_dir, get_source, load_config, user_agent
@@ -45,7 +46,7 @@ log = logging.getLogger("bronze_backfill_hans_notices")
     doc_md=__doc__,
 )
 def bronze_backfill_hans_notices():
-    @task
+    @task(outlets=[BRONZE_FILES])      # starts silver_processing
     def backfill(params=None) -> dict:
         cfg = load_config()
         default_start = date.fromisoformat(get_source(cfg, SOURCE_ID).get("historical_start", "2010-01-01"))

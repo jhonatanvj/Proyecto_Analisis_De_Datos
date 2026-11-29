@@ -5,10 +5,16 @@ A FileSensor watches datalake_bronze/*.json. The plain FileSensor would succeed 
 Bronze file exists, including files already processed, so NewBronzeFileSensor also checks the
 Silver manifest and only succeeds when at least one file is new.
 
-Timing: Bronze runs at minute 0 of every hour; this DAG starts at minute 15 and pokes every
-60 s for up to 40 min (mode=reschedule frees the worker slot between pokes). If no new file
-shows up the run ends as skipped (soft_fail), not failed, because "nothing new this hour" is a
-normal outcome when the sources did not change.
+Timing: this DAG is scheduled on the Dataset BRONZE_FILES, which the last task of every Bronze
+DAG updates (bronze_ingestion hourly or by hand, and both backfills). Silver therefore starts as
+soon as a Bronze run ends. The sensor still checks that at least one Bronze file is new; when the
+sources did not change it gives up after 5 min and the run ends as skipped (soft_fail), not
+failed, because "nothing new" is a normal outcome.
+
+Until 2026-11-29 the DAG ran at minute 15 of every hour with a 40 min sensor. A Silver run that
+started late (after the stack was started, or by hand) took the files of the next hourly Bronze
+run, and the following run then waited 40 min for nothing; Bronze triggered by hand waited up to
+45 min for Silver.
 
 load_to_database loads every Silver file not yet in the database (see
 volcano_pipeline/storage/loader.py): one transaction per file, upserts by content hash, run log
@@ -25,6 +31,7 @@ import pendulum
 from airflow.decorators import dag, task
 from airflow.sensors.filesystem import FileSensor
 
+from lake_datasets import BRONZE_FILES
 from volcano_pipeline.config import datalake_dir, load_config
 from volcano_pipeline.silver.run import process_bronze_files, unprocessed_files
 from volcano_pipeline.storage.loader import load_pending
@@ -45,7 +52,7 @@ class NewBronzeFileSensor(FileSensor):
 
 @dag(
     dag_id="silver_processing",
-    schedule="15 * * * *",
+    schedule=[BRONZE_FILES],
     start_date=pendulum.datetime(2026, 11, 16, tz="UTC"),
     catchup=False,
     max_active_runs=1,
@@ -58,8 +65,8 @@ def silver_processing():
         task_id="wait_for_new_bronze_file",
         fs_conn_id="fs_default",
         filepath=str(datalake_dir("bronze") / "*.json"),
-        poke_interval=60,
-        timeout=40 * 60,
+        poke_interval=30,
+        timeout=5 * 60,
         mode="reschedule",
         soft_fail=True,
     )

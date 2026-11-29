@@ -26,6 +26,7 @@ from airflow.decorators import dag, task
 from airflow.exceptions import AirflowFailException
 from airflow.models.param import Param
 
+from lake_datasets import BRONZE_FILES
 from volcano_pipeline.bronze.envelope import build_envelope
 from volcano_pipeline.bronze.fdsn_backfill import (fetch_partition, parse_day, volcano_coords_from_bronze,
                                                    volcano_partitions, write_bronze_unique)
@@ -96,7 +97,7 @@ def bronze_backfill_fdsn():
         _log("fetched", **result)
         return result
 
-    @task(trigger_rule="all_done")
+    @task(trigger_rule="all_done", outlets=[BRONZE_FILES])   # starts silver_processing
     def summary(results: list[dict]) -> dict:
         results = [r for r in results if r]
         total = {"partitions": len(results), "events": sum(r["events"] for r in results),

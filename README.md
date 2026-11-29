@@ -38,7 +38,7 @@ None of these sources needs an API key. Full details (URLs, limits, watermarks, 
 |---|---|---|
 | Bronze (raw JSON per source and run) | **running**: `bronze_ingestion` DAG, hourly | `datalake_bronze/<source>_YYYYMMDD_HHMMSS.json` |
 | Historical earthquakes (FDSN, 2010 → today) | **ready**: `bronze_backfill_fdsn` DAG, run by hand once | `datalake_bronze/usgs_fdsn_*.json` → Silver `earthquakes_*` |
-| Silver (clean Parquet per topic + quarantine) | **running**: `silver_processing` DAG, FileSensor-triggered | `datalake_silver/<topic>_YYYYMMDD_HHMMSS.parquet` |
+| Silver (clean Parquet per topic + quarantine) | **running**: `silver_processing` DAG, started by every Bronze run (Airflow Dataset), FileSensor checks for new files | `datalake_silver/<topic>_YYYYMMDD_HHMMSS.parquet` |
 | Project database (PostgreSQL + PostGIS, canonical model) | **loaded** from Silver by the `load_to_database` task of the Silver DAG and by `ingest.py` ([details](docs/database_handoff.md)) | service `project-db`, `sql/`, `src/volcano_pipeline/storage/loader.py` |
 | Gold (governance + analytical summaries, PySpark) | **running**: `gold_processing` DAG, weekly (or by hand) | `datalake_gold/governance_*.parquet`, `storytelling_*.parquet` |
 | Dashboards (Plotly Dash, read Gold only) | **done** (Workshop #4): governance `localhost:8050`, storytelling with the Volcano Activity Indicator `localhost:8051` | `dashboard/` |
@@ -50,7 +50,8 @@ Medallion pipeline on Apache Airflow 2.10 (Docker Compose, LocalExecutor). The d
 ```
 sources (HANS, USGS feed, GVP WFS, USGS Volcano Updates page)
    -> bronze_ingestion DAG (@hourly: extract -> validate -> persist)  -> datalake_bronze/*.json
-   -> silver_processing DAG (FileSensor -> pandas preprocessing)     -> datalake_silver/*.parquet (+ quarantine/)
+   -> silver_processing DAG (after each Bronze run: FileSensor -> pandas preprocessing -> database load)
+                                                                     -> datalake_silver/*.parquet (+ quarantine/)
    -> gold_processing DAG (weekly, PySpark)                          -> datalake_gold/{governance,storytelling}_*.parquet
    -> Dash dashboards (pandas reads Gold only): governance :8050, storytelling :8051
 ```
@@ -122,7 +123,7 @@ Open http://localhost:8080 and log in with user `airflow`, password `airflow`. T
 
 ### 4. Run the DAGs
 
-In the UI, switch on (unpause) **`bronze_ingestion`** and **`silver_processing`**. Bronze runs every hour at minute 0 and Silver at minute 15. To run them right away, use the ▶ (trigger) button: first Bronze, wait until it is green, then Silver. The same from a terminal:
+In the UI, switch on (unpause) **`bronze_ingestion`** and **`silver_processing`**. Bronze runs every hour at minute 0. Silver has no clock schedule: the last task of every Bronze run (`bronze_done`) updates the Airflow Dataset `bronze_files`, and that starts Silver within seconds, also when Bronze or a backfill is triggered by hand. To run the chain right away, trigger `bronze_ingestion` with the ▶ button. The same from a terminal (`dags test` runs a DAG on its own, so run Silver after Bronze):
 
 ```bash
 docker compose exec airflow-scheduler airflow dags test bronze_ingestion
@@ -246,8 +247,8 @@ The Volcano Activity Indicator is a monitoring aid that compares each volcano wi
 | Task logs | UI → DAG → Grid → task → Logs, or the `airflow/logs/` folder |
 | `Permission denied` writing `datalake_*` (Linux) | Set `AIRFLOW_UID=$(id -u)` in `.env`, then `docker compose down && docker compose up -d` |
 | `pytest` fails on `airflow/logs/...` | Run it from the repo root, where `pytest.ini` limits collection to `tests/` |
-| Silver run is "skipped" | Normal: no new Bronze file in that hour (the sources did not change) |
-| Silver run stays "running" for up to 40 min | Normal: its sensor waits for a new Bronze file (checks every minute). Bronze runs on the hour, then Silver finishes in about 20 s |
+| Silver run is "skipped" | Normal: the Bronze run that started it wrote no new file (the sources did not change); the sensor gives up after 5 min |
+| Silver does not start after Bronze | Check that `silver_processing` is unpaused; the Bronze run must reach `bronze_done` (UI → Datasets shows the last update of `bronze_files`) |
 | `pip install` fails with `Windows Long Path support` | Move the repository to a shorter folder or enable long paths (see Prerequisites), then run `pip install -r requirements.txt` again |
 | Dashboard shows "no Gold data yet" | Trigger `gold_processing` in Airflow, then press *Refresh data* |
 | Apple Silicon: PostGIS image warning | `postgis/postgis` has no ARM image; it runs under emulation, which is fine for development |

@@ -12,6 +12,9 @@ an outage of one source does not stop the others. The extract task writes a temp
 datalake_bronze/_tmp/ (the GVP eruptions layer is ~12 MB, too big for XCom) and only its path
 travels between tasks. persist writes <source_id>_YYYYMMDD_HHMMSS.json, or nothing when the
 content did not change since the last file of that source.
+
+The last task, bronze_done, marks the Dataset BRONZE_FILES as updated, which starts
+silver_processing. It runs even when a source failed, so the other sources still reach Silver.
 """
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ import pendulum
 from airflow.decorators import dag, task, task_group
 from airflow.exceptions import AirflowFailException
 
+from lake_datasets import BRONZE_FILES
 from volcano_pipeline.bronze.envelope import build_envelope, write_bronze
 from volcano_pipeline.bronze.extract import (API_SOURCES, MONTHLY_SOURCES, SCRAPE_SOURCE, after_persist,
                                              extract, gvp_due)
@@ -129,10 +133,22 @@ def bronze_ingestion():
     def scrape_source():
         persist(validate(scrape_volcano_updates()))
 
+    @task(trigger_rule="all_done", outlets=[BRONZE_FILES])
+    def bronze_done() -> None:
+        _log("bronze_done")
+
+    @task(trigger_rule="one_failed")
+    def any_source_failed() -> None:
+        # bronze_done succeeds even when a source failed; this leaf keeps the run marked as failed
+        raise AirflowFailException("at least one source failed, see its task log")
+
     cleanup = clean_tmp()
-    cleanup >> [api_source.expand(source_id=list(API_SOURCES)),
-                gvp_source.expand(source_id=list(MONTHLY_SOURCES)),
-                scrape_source()]
+    sources = [api_source.expand(source_id=list(API_SOURCES)),
+               gvp_source.expand(source_id=list(MONTHLY_SOURCES)),
+               scrape_source()]
+    cleanup >> sources
+    sources >> bronze_done()
+    sources >> any_source_failed()
 
 
 bronze_ingestion()
