@@ -332,6 +332,17 @@ SELECT run_id, source_id, '{reason}', to_jsonb(gone) - 'run_id', bronze_file, pr
 
 NO_VOLCANO = "NOT EXISTS (SELECT 1 FROM volcano v WHERE v.volcano_number = s.vnum)"
 
+
+def _link_quakes_to(volcanoes: str) -> str:
+    """Link the quakes already loaded to volcanoes that are new or moved (a volcano can arrive after
+    its quakes, e.g. a HANS-only volcano added with its first alert notice)."""
+    return f"""
+INSERT INTO volcano_earthquake (volcano_number, event_id, distance_km)
+SELECT v.volcano_number, e.event_id, round((ST_Distance(e.geom, v.geom) / 1000)::numeric, 2)
+FROM volcano v JOIN event e ON e.event_type = 'earthquake' AND ST_DWithin(e.geom, v.geom, %(radius_m)s)
+WHERE v.volcano_number IN ({volcanoes})
+ON CONFLICT (volcano_number, event_id) DO UPDATE SET distance_km = EXCLUDED.distance_km"""
+
 SQL = {
     "volcanoes": ["""
 WITH up AS (
@@ -350,7 +361,9 @@ WITH up AS (
     WHERE volcano.content_hash IS DISTINCT FROM EXCLUDED.content_hash
        OR volcano.source_id IS DISTINCT FROM EXCLUDED.source_id
     RETURNING volcano_number::text, source_id, (xmax = 0) AS is_new)
-INSERT INTO changed SELECT * FROM up"""],
+INSERT INTO changed SELECT * FROM up""",
+        "DELETE FROM volcano_earthquake WHERE volcano_number IN (SELECT key::int FROM changed)",
+        _link_quakes_to("SELECT key::int FROM changed")],
 
     "eruptions": [
         _orphans(NO_VOLCANO, "volcano_not_in_catalog"),
@@ -394,13 +407,14 @@ ON CONFLICT (event_id) DO UPDATE SET
     mag_missing = EXCLUDED.mag_missing, is_outlier_mag_iqr = EXCLUDED.is_outlier_mag_iqr,
     is_outlier_mag_z = EXCLUDED.is_outlier_mag_z, is_outlier_depth_iqr = EXCLUDED.is_outlier_depth_iqr,
     is_outlier_depth_z = EXCLUDED.is_outlier_depth_z""",
+        # many-to-many: a quake is linked to every volcano within the radius, not only the nearest
+        # one (Kilauea and Mauna Loa, or the Aleutian volcanoes, share many quakes)
+        "DELETE FROM volcano_earthquake ve USING changed c WHERE ve.event_id = c.key",
         """
 INSERT INTO volcano_earthquake (volcano_number, event_id, distance_km)
-SELECT v.volcano_number, s.record_id, s.distance_km
-FROM stage s JOIN changed c ON c.key = s.record_id
-JOIN volcano v ON v.volcano_number = s.nearest_vnum
-WHERE s.distance_km IS NOT NULL
-ON CONFLICT (volcano_number, event_id) DO UPDATE SET distance_km = EXCLUDED.distance_km"""],
+SELECT v.volcano_number, e.event_id, round((ST_Distance(e.geom, v.geom) / 1000)::numeric, 2)
+FROM changed c JOIN event e ON e.event_id = c.key
+JOIN volcano v ON ST_DWithin(e.geom, v.geom, %(radius_m)s)"""],
 
     "alert_notices": [
         # monitored volcanoes missing from GVP (config usgs_hans.extra_volcanoes)
@@ -410,6 +424,7 @@ SELECT x.vnum, x.name, x.latitude, x.longitude, false, x.observatory, 'usgs_hans
 FROM extra_volcano x
 WHERE EXISTS (SELECT 1 FROM stage s WHERE s.vnum = x.vnum)
 ON CONFLICT (volcano_number) DO NOTHING""",
+        _link_quakes_to("SELECT x.vnum FROM extra_volcano x JOIN stage s ON s.vnum = x.vnum"),
         _orphans(NO_VOLCANO, "volcano_not_in_catalog"),
         """
 UPDATE volcano v SET observatory = s.observatory
@@ -599,7 +614,8 @@ def load_file(conn, topic: str, rel_name: str, path: Path, mode: str, cfg: dict)
         cur.execute("CREATE TEMP TABLE changed (key text, source_id text, is_new bool) ON COMMIT DROP")
         if topic == "alert_notices":
             _stage_extra_volcanoes(cur, cfg)
-        params = {"gvp_version": _source_cfg(cfg, "gvp_volcanoes").get("database_version")}
+        params = {"gvp_version": _source_cfg(cfg, "gvp_volcanoes").get("database_version"),
+                  "radius_m": float((cfg.get("spatial") or {}).get("volcano_radius_km", 30)) * 1000}
         for statement in SQL[topic]:
             cur.execute(statement, params if "%(" in statement else None)
 

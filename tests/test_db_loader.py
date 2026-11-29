@@ -149,6 +149,16 @@ def test_loading_twice_creates_no_duplicates(tmp_path):
         with conn.cursor() as cur:
             cur.execute("SELECT count(*) FROM event")
             events = cur.fetchone()[0]
+            # every quake is linked to every volcano within the radius (many-to-many), not only the nearest
+            radius_m = load_config()["spatial"]["volcano_radius_km"] * 1000
+            cur.execute("""SELECT q.event_id, v.volcano_number FROM earthquake q JOIN event e USING (event_id)
+                           JOIN volcano v ON ST_DWithin(e.geom, v.geom, %s)
+                           EXCEPT SELECT event_id, volcano_number FROM volcano_earthquake""", (radius_m,))
+            assert cur.fetchall() == []
+            cur.execute("""SELECT count(*) FROM volcano_earthquake ve JOIN event e USING (event_id)
+                           JOIN volcano v USING (volcano_number) WHERE NOT ST_DWithin(e.geom, v.geom, %s)""",
+                        (radius_m,))
+            assert cur.fetchone()[0] == 0
         # same rows again under a newer file name: nothing new, nothing updated
         shutil.copy(next(SILVER.glob("earthquakes_*.parquet")), tmp_path / "silver" / "earthquakes_29991231_000000.parquet")
         second = loader.load_pending(tmp_path / "silver", load_config(), "incremental", conn=conn)
