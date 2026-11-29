@@ -42,7 +42,7 @@ Until 2026-11-29 Silver ran at minute 15 of every hour and its FileSensor waited
 * A Silver run that started late (after the stack was started, for example at 23:40) waited past the next hour and took the files of the 00:00 Bronze run. The 00:15 run then found nothing, waited 40 min and ended as skipped (2026-11-25 00:15, 2026-11-19 14:15).
 * Bronze triggered by hand had to wait for the next minute 15, up to 45 min, before Silver processed it. That was a problem for a live demonstration.
 
-Now every Bronze DAG ends by updating the Airflow Dataset `bronze_files`, and `silver_processing` is scheduled on it. The FileSensor still checks for new files, with a 5 min timeout. Measured on the running stack:
+Now every Bronze DAG ends by updating the Airflow Dataset `file:///opt/airflow/datalake_bronze` (`BRONZE_FILES` in `airflow/dags/lake_datasets.py`), and `silver_processing` is scheduled on it. The FileSensor still checks for new files, with a 5 min timeout. Measured on the running stack:
 
 | Bronze run | Bronze ended | Silver started | Silver ended (data in the database) |
 |---|---|---|---|

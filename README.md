@@ -123,7 +123,7 @@ Open http://localhost:8080 and log in with user `airflow`, password `airflow`. T
 
 ### 4. Run the DAGs
 
-In the UI, switch on (unpause) **`bronze_ingestion`** and **`silver_processing`**. Bronze runs every hour at minute 0. Silver has no clock schedule: the last task of every Bronze run (`bronze_done`) updates the Airflow Dataset `bronze_files`, and that starts Silver within seconds, also when Bronze or a backfill is triggered by hand. To run the chain right away, trigger `bronze_ingestion` with the ▶ button. The same from a terminal (`dags test` runs a DAG on its own, so run Silver after Bronze):
+In the UI, switch on (unpause) **`bronze_ingestion`** and **`silver_processing`**. Bronze runs every hour at minute 0. Silver has no clock schedule: the last task of every Bronze run (`bronze_done`) updates the Airflow Dataset `file:///opt/airflow/datalake_bronze` (`BRONZE_FILES` in `airflow/dags/lake_datasets.py`), and that starts Silver within seconds, also when Bronze or a backfill is triggered by hand. To run the chain right away, trigger `bronze_ingestion` with the ▶ button. The same from a terminal (`dags test` runs a DAG on its own, so run Silver after Bronze):
 
 ```bash
 docker compose exec airflow-scheduler airflow dags test bronze_ingestion
@@ -248,7 +248,7 @@ The Volcano Activity Indicator is a monitoring aid that compares each volcano wi
 | `Permission denied` writing `datalake_*` (Linux) | Set `AIRFLOW_UID=$(id -u)` in `.env`, then `docker compose down && docker compose up -d` |
 | `pytest` fails on `airflow/logs/...` | Run it from the repo root, where `pytest.ini` limits collection to `tests/` |
 | Silver run is "skipped" | Normal: the Bronze run that started it wrote no new file (the sources did not change); the sensor gives up after 5 min |
-| Silver does not start after Bronze | Check that `silver_processing` is unpaused; the Bronze run must reach `bronze_done` (UI → Datasets shows the last update of `bronze_files`) |
+| Silver does not start after Bronze | Check that `silver_processing` is unpaused; the Bronze run must reach `bronze_done` (UI → Datasets shows the last update of `file:///opt/airflow/datalake_bronze`) |
 | `pip install` fails with `Windows Long Path support` | Move the repository to a shorter folder or enable long paths (see Prerequisites), then run `pip install -r requirements.txt` again |
 | Dashboard shows "no Gold data yet" | Trigger `gold_processing` in Airflow, then press *Refresh data* |
 | Apple Silicon: PostGIS image warning | `postgis/postgis` has no ARM image; it runs under emulation, which is fine for development |
