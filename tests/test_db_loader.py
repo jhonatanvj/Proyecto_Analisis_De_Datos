@@ -182,3 +182,56 @@ def test_loading_twice_creates_no_duplicates(tmp_path):
         from volcano_pipeline.storage.event_groups import rebuild_event_groups
 
         assert first["event_groups"] == rebuild_event_groups(conn, load_config())
+
+
+@pytest.mark.skipif(not os.getenv("VOLCANO_TEST_DSN"), reason="needs a disposable PostGIS database")
+def test_event_matching_rules_on_hand_made_events():
+    """same_quake_cross_network joins only two networks within 16 s, 10 km and 0.5 magnitude
+    units; volcano_week joins a volcano's alert notice with its nearby earthquakes of that week."""
+    import psycopg
+
+    from volcano_pipeline.config import load_config
+    from volcano_pipeline.storage.event_groups import rebuild_event_groups
+
+    t0 = "2026-11-25 10:00:00+00"            # a Wednesday: ISO week 2026-W48
+    #       id          network  seconds  lat      lon        mag
+    quakes = [("usgs:hv1", "hv", 0, 19.400, -155.280, 3.2),
+              ("usgs:us1", "us", 5, 19.415, -155.285, 3.3),     # same quake from another network
+              ("usgs:hv2", "hv", 3, 19.410, -155.284, 3.2),     # hv1's swarm neighbour, closer to us1
+              ("usgs:nc1", "nc", 120, 19.400, -155.280, 3.2),   # two minutes later
+              ("usgs:av1", "av", 300, 19.850, -155.280, 3.2),   # 50 km away
+              ("usgs:uw1", "uw", 600, 19.400, -155.280, 4.5),   # magnitude 1.3 units apart
+              ("usgs:hv9", "hv", 8 * 86400, 19.400, -155.280, 2.0)]   # the next week
+    with psycopg.connect(os.environ["VOLCANO_TEST_DSN"]) as conn:
+        _empty_loaded_tables(conn)
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO volcano (volcano_number, name, latitude, longitude, source_id, content_hash) "
+                        "VALUES (332010, 'Kilauea', 19.421, -155.287, 'gvp_volcanoes', repeat('0', 64))")
+            for event_id, net, secs, lat, lon, mag in quakes:
+                cur.execute("INSERT INTO event (event_id, source_id, event_type, event_time, latitude, longitude, "
+                            "severity, severity_unit, raw_reference, content_hash) VALUES "
+                            "(%s, 'usgs_fdsn', 'earthquake', %s::timestamptz + make_interval(secs => %s), %s, %s, "
+                            "%s, 'magnitude (ml)', %s, repeat('0', 64))", (event_id, t0, secs, lat, lon, mag, event_id))
+                cur.execute("INSERT INTO earthquake (event_id, usgs_id, magnitude, network) VALUES (%s, %s, %s, %s)",
+                            (event_id, event_id[5:], mag, net))
+            cur.execute("INSERT INTO volcano_earthquake (volcano_number, event_id, distance_km) "
+                        "SELECT 332010, e.event_id, ST_Distance(e.geom, v.geom) / 1000 FROM event e, volcano v "
+                        "WHERE ST_DWithin(e.geom, v.geom, 30000)")
+            cur.execute("INSERT INTO event (event_id, source_id, event_type, event_time, latitude, longitude, "
+                        "raw_reference, content_hash) VALUES ('usgs_hans:332010:n1', 'usgs_hans', 'alert_notice', "
+                        "%s, 19.421, -155.287, 'n1', repeat('0', 64))", (t0,))
+            cur.execute("INSERT INTO volcano_alert (event_id, volcano_number, notice_identifier, alert_level, sent_utc) "
+                        "VALUES ('usgs_hans:332010:n1', 332010, 'n1', 'WATCH', %s)", (t0,))
+        conn.commit()
+
+        rebuild_event_groups(conn, load_config())
+        with conn.cursor() as cur:
+            cur.execute("SELECT group_id, event_id FROM event_group WHERE rule = 'same_quake_cross_network' "
+                        "ORDER BY 1, 2")
+            # us1 matches hv1 (5 s) and hv2 (2 s, closer): mutual best match keeps one copy only, so
+            # no record is in two groups; hv1 and hv2 (same network) are never paired
+            assert cur.fetchall() == [("quake:usgs:hv2", "usgs:hv2"), ("quake:usgs:hv2", "usgs:us1")]
+            cur.execute("SELECT event_id FROM event_group WHERE group_id = 'vnum:332010:2026-W48' ORDER BY 1")
+            members = sorted(r[0] for r in cur.fetchall())
+        # the notice and every earthquake of that week within 30 km; not the 50 km one, not next week's
+        assert members == ["usgs:hv1", "usgs:hv2", "usgs:nc1", "usgs:us1", "usgs:uw1", "usgs_hans:332010:n1"]

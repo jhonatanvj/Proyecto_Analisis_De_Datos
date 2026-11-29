@@ -140,12 +140,13 @@ UNION ALL SELECT 'volcano_alert', count(*) FROM volcano_alert UNION ALL SELECT '
 UNION ALL SELECT 'rejected_record', count(*) FROM rejected_record UNION ALL SELECT 'ingestion_run', count(*) FROM ingestion_run
 UNION ALL SELECT 'event_group', count(*) FROM event_group UNION ALL SELECT 'volcano_notice', count(*) FROM volcano_notice""")
         print("\nRows: " + ", ".join(f"{t} {n:,}" for t, n in cur.fetchall()))
-        cur.execute("SELECT count(*) FROM silver_load_file")
-        loaded = cur.fetchone()[0]
+        cur.execute("SELECT file_name FROM silver_load_file")
+        loaded = {row[0] for row in cur.fetchall()}
     from volcano_pipeline.storage.loader import silver_files
 
-    on_disk = len(silver_files(datalake_dir("silver")))
-    print(f"Silver files: {on_disk} on disk, {loaded} loaded ({max(on_disk - loaded, 0)} pending)")
+    # by name, not by count: a rebuilt topic removes files that stay listed as loaded
+    on_disk = {name for _, name, _ in silver_files(datalake_dir("silver"))}
+    print(f"Silver files: {len(on_disk)} on disk, {len(loaded)} loaded ({len(on_disk - loaded)} pending)")
     return 0
 
 

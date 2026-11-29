@@ -54,3 +54,7 @@ Now every Bronze DAG ends by updating the Airflow Dataset `file:///opt/airflow/d
 The governance KPI *duplicate rate* was 0.147 % (threshold 0 %). All the copies were earthquakes: 459 rows whose source sequence was `feed > fdsn > feed`. The hash flipped between the two USGS versions of the same event (A → B → A), so Silver let version A through twice. No copy appeared after the hash fix. The topic was rebuilt from the 261 Bronze files of both sources (`python scripts/reprocess_silver_source.py earthquakes`, 2 min 40 s): 292,082 unique earthquakes instead of 293,863 rows. The database load of the rebuilt file added 0 rows and rewrote 291,786 once with the new hash, and every count stayed the same. After the next Gold run the KPI is 0.000 % (pass).
 
 The *ingestion frequency* KPI stays in warning on purpose: it counts the hours of the last 7 days with a new real-time feed file, and the stack runs on a laptop that was off most of that week.
+
+## Event matching: one group per record
+
+A test with hand-made events (`tests/test_db_loader.py::test_event_matching_rules_on_hand_made_events`) showed that the *same quake, different network* rule could put one record in two groups. Two swarm events of one network, 3 s apart, both matched the same event of another network. On the real data this happened once in 270 rows. The rule now keeps a pair only when each record is the other's best-scoring candidate (mutual best match). After the rebuild: 133 groups, 266 rows, and no record in two groups.

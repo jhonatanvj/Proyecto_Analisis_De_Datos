@@ -76,7 +76,7 @@ The Bronze extractors keep their own request watermark in `datalake_bronze/_stat
 | updated_at | timestamptz | UTC | Last write |
 | bronze_file, bronze_sha256, silver_processed_utc | text, char(64), timestamptz | | Lineage |
 
-### `event_group` — records that describe the same real-world event (2,753 rows)
+### `event_group` — records that describe the same real-world event (2,749 rows)
 
 | Column | Type | Unit / values | Description |
 |---|---|---|---|
@@ -85,7 +85,7 @@ The Bronze extractors keep their own request watermark in `datalake_bronze/_stat
 | rule | text | `same_quake_cross_network`, `volcano_week` | Matching rule |
 | score | double precision | 0–1 | Rule confidence |
 
-Rules ([`storage/event_groups.py`](../src/volcano_pipeline/storage/event_groups.py), parameters in `config/sources.yaml`): *same quake, different network* = two networks within 16 s, 10 km and 0.5 magnitude units (134 groups). *Volcano week* = the alert notices, eruptions and nearby earthquakes of one volcano in the same ISO week (953 groups). The table is rebuilt after every load.
+Rules ([`storage/event_groups.py`](../src/volcano_pipeline/storage/event_groups.py), parameters in `config/sources.yaml`): *same quake, different network* = two networks within 16 s, 10 km and 0.5 magnitude units, kept only when each record is the other's best-scoring candidate, so no record is in two groups (133 groups). *Volcano week* = the alert notices, eruptions and nearby earthquakes of one volcano in the same ISO week (953 groups). The table is rebuilt after every load.
 
 ### `rejected_record` — quarantine (2,241 rows)
 

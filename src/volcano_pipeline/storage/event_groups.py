@@ -10,6 +10,9 @@ same_quake (rule 'same_quake_cross_network')
     with its next ``neighbours`` events in time (window function), which keeps the run at ~10 s
     for ~300k earthquakes instead of a self-join. group_id = 'quake:<smaller event_id>';
     score = 1 - 0.5 * dt/max_seconds - 0.5 * km/max_km (1 = same time and place).
+    A pair is kept only when each event is the other's best-scoring candidate (mutual best match),
+    so a record never ends up in two groups: when two swarm events of one network both match one
+    event of another network, only the closer one is taken as its copy.
 
 volcano_episode (rule 'volcano_week')
     For every volcano and ISO week with an alert notice or an eruption start, the group links that
@@ -47,11 +50,17 @@ pairs AS (
       AND ST_DWithin(geom, nb_geom, %(max_km)s * 1000)
       AND abs(magnitude - nb_mag) <= %(max_mag_diff)s),
 scored AS (
-    SELECT a, b, 1 - 0.5 * dt / %(max_seconds)s - 0.5 * km / %(max_km)s AS score FROM pairs)
+    SELECT a, b, 1 - 0.5 * dt / %(max_seconds)s - 0.5 * km / %(max_km)s AS score FROM pairs),
+ranked AS (     -- each event's candidates, best first (ties broken by id, so the result is stable)
+    SELECT e, a, b, row_number() OVER (PARTITION BY e ORDER BY score DESC, a, b) AS rn
+    FROM (SELECT a AS e, a, b, score FROM scored UNION ALL SELECT b, a, b, score FROM scored) ends),
+kept AS (       -- mutual best match: the pair is the first choice of both of its events
+    SELECT s.a, s.b, s.score FROM scored s
+    JOIN ranked ra ON ra.e = s.a AND ra.a = s.a AND ra.b = s.b AND ra.rn = 1
+    JOIN ranked rb ON rb.e = s.b AND rb.a = s.a AND rb.b = s.b AND rb.rn = 1)
 INSERT INTO event_group (group_id, event_id, rule, score)
-SELECT 'quake:' || a, member, 'same_quake_cross_network', round(max(score)::numeric, 3)
-FROM scored CROSS JOIN LATERAL (VALUES (a), (b)) AS m(member)
-GROUP BY a, member          -- an event can pair with two later ones (A-B, A-C): one row per member
+SELECT 'quake:' || a, member, 'same_quake_cross_network', round(score::numeric, 3)
+FROM kept CROSS JOIN LATERAL (VALUES (a), (b)) AS m(member)
 ON CONFLICT (group_id, event_id) DO NOTHING
 """
 
