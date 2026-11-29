@@ -170,7 +170,7 @@ def activity_figure(snapshot: DbSnapshot, cfg: dict) -> go.Figure:
     for i, region in enumerate(table.sum().sort_values(ascending=False).index):
         fig.add_trace(go.Bar(x=table.index, y=table[region], name=region,
                              marker_color=CATEGORICAL[i % len(CATEGORICAL)]))
-    fig.update_layout(barmode="stack", height=420, bargap=0.05)
+    fig.update_layout(barmode="stack", height=440, bargap=0.05, margin={"t": 100}, legend={"y": 1.0, "yanchor": "bottom"})
     return style_figure(fig, "Earthquakes near US volcanoes per week and region (last two years)",
                         "Week (Monday, UTC)", "Earthquakes per week", SOURCE)
 
@@ -196,7 +196,9 @@ def ranking_figure(snapshot: DbSnapshot) -> go.Figure:
                           "<extra></extra>"))
     fig.update_xaxes(range=[0, 100])
     fig.update_yaxes(categoryorder="array", categoryarray=list(rows["name"]), dtick=1, tickfont={"size": 11})
-    fig.update_layout(height=max(320, 22 * len(rows) + 160), barmode="overlay")
+    # two-line title plus the level legend: a taller top margin keeps them apart
+    fig.update_layout(height=max(320, 22 * len(rows) + 200), barmode="overlay", margin={"t": 120},
+                      legend={"y": 1.0, "yanchor": "bottom"})
     return style_figure(fig, "Volcano Activity Indicator: most active volcanoes compared with their own past"
                              "<br><sup>Lighter bars: the score rests on one input only</sup>",
                         "Volcano Activity Indicator (0-100)", "", SOURCE)
@@ -217,7 +219,8 @@ def history_figure(history: pd.DataFrame, row: pd.Series | None, name: str) -> g
         fig.add_trace(go.Scatter(x=[history["week"].iloc[-1] + timedelta(days=7)], y=[row["window_count"]],
                                  mode="markers", name="last 7 days",
                                  marker={"size": 14, "color": CATEGORICAL[5], "symbol": "diamond"}))
-    fig.update_layout(height=400, bargap=0)
+    # the legend sits above the plot: a taller top margin keeps it off the title's descenders
+    fig.update_layout(height=420, bargap=0, margin={"t": 100}, legend={"y": 1.0, "yanchor": "bottom"})
     pct = "" if row is None or pd.isna(row.get("percentile")) else \
         f": last 7 days busier than {int(row['percentile'] * 100)} % of its weeks"
     return style_figure(fig, f"{name}: weekly earthquakes since 2010 against the last 7 days{pct}",

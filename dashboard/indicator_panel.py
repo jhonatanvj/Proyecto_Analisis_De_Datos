@@ -118,7 +118,9 @@ def ranking_figure(table: pd.DataFrame, region: str) -> go.Figure:
     fig.update_xaxes(range=[0, 100])
     # every name on the axis (Plotly skips labels on a crowded category axis), highest at the top
     fig.update_yaxes(categoryorder="array", categoryarray=list(rows["name"]), dtick=1, tickfont={"size": 11})
-    fig.update_layout(height=max(300, 22 * len(rows) + 160), barmode="overlay")
+    # two-line title plus the level legend: a taller top margin keeps them apart
+    fig.update_layout(height=max(300, 22 * len(rows) + 200), barmode="overlay", margin={"t": 120},
+                      legend={"y": 1.0, "yanchor": "bottom"})
     title = ("Most active volcanoes compared with their own past" + ("" if region == ALL_REGIONS else f": {region}")
              + "<br><sup>Lighter bars: the score rests on one input only</sup>")
     return style_figure(fig, title, "Volcano Activity Indicator (0-100)", "", SOURCE)
@@ -155,7 +157,8 @@ def history_figure(snapshot: GoldSnapshot, vnum: str | None) -> go.Figure:
         fig.add_hline(y=bound, line={"color": "#999999", "dash": "dot"}, annotation_text=label,
                       annotation_position="top left")
     fig.update_yaxes(range=[0, 100])
-    fig.update_layout(height=380)
+    # the legend sits above the plot: a taller top margin keeps it off the title's descenders
+    fig.update_layout(height=400, margin={"t": 100}, legend={"y": 1.0, "yanchor": "bottom"})
     return style_figure(fig, f"{name}: indicator week by week since 2010 (earthquakes and eruptions only)",
                         "Week", "Volcano Activity Indicator (0-100)", SOURCE)
 
