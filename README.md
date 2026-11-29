@@ -74,7 +74,8 @@ python ingest.py --mode historical         # GVP catalogue + eruptions, FDSN ear
 python ingest.py --mode incremental        # only what is new since the last watermark (run it as often as you like)
 python ingest.py --mode status             # watermarks, last runs, row counts
 
-docker compose run --rm airflow-scheduler airflow dags test gold_processing   # Gold summaries for the dashboards
+docker compose exec airflow-scheduler airflow dags unpause gold_processing     # DAGs start paused in a new stack
+docker compose exec airflow-scheduler airflow dags trigger gold_processing     # Gold summaries for the dashboards (~4 min)
 ```
 
 Then open http://localhost:8050 (governance) and http://localhost:8051 (storytelling and the Volcano Activity Indicator); press *Refresh data* if they were open before Gold existed. Airflow (http://localhost:8080, user and password `airflow`) keeps the incremental sources up to date every hour once the DAGs are unpaused.
@@ -123,12 +124,13 @@ Open http://localhost:8080 and log in with user `airflow`, password `airflow`. T
 
 ### 4. Run the DAGs
 
-In the UI, switch on (unpause) **`bronze_ingestion`** and **`silver_processing`**. Bronze runs every hour at minute 0. Silver has no clock schedule: the last task of every Bronze run (`bronze_done`) updates the Airflow Dataset `file:///opt/airflow/datalake_bronze` (`BRONZE_FILES` in `airflow/dags/lake_datasets.py`), and that starts Silver within seconds, also when Bronze or a backfill is triggered by hand. To run the chain right away, trigger `bronze_ingestion` with the ▶ button. The same from a terminal (`dags test` runs a DAG on its own, so run Silver after Bronze):
+In the UI, switch on (unpause) **`bronze_ingestion`** and **`silver_processing`**. Bronze runs every hour at minute 0. Silver has no clock schedule: the last task of every Bronze run (`bronze_done`) updates the Airflow Dataset `file:///opt/airflow/datalake_bronze` (`BRONZE_FILES` in `airflow/dags/lake_datasets.py`), and that starts Silver within seconds, also when Bronze or a backfill is triggered by hand. To run the chain right away, trigger `bronze_ingestion` with the ▶ button, or from a terminal:
 
 ```bash
-docker compose exec airflow-scheduler airflow dags test bronze_ingestion
-docker compose exec airflow-scheduler airflow dags test silver_processing
+docker compose exec airflow-scheduler airflow dags trigger bronze_ingestion   # Silver follows on its own
 ```
+
+Use `trigger`, not `airflow dags test`, while the scheduler is running: `dags test` writes a run to the metadata database that the scheduler also picks up, so the same tasks run twice at once (seen on 2026-11-29: the Gold Spark task was killed and then ran out of memory). `dags test` is only for debugging with the scheduler stopped.
 
 Results appear on your machine:
 
@@ -220,7 +222,7 @@ The `gold_processing` DAG runs every Monday at 03:00 UTC (or *Trigger DAG* in th
 
 ```bash
 docker compose up -d --build                                      # after pulling (new Java/PySpark layers)
-docker compose run --rm airflow-scheduler airflow dags test gold_processing   # one full Gold run
+docker compose exec airflow-scheduler airflow dags trigger gold_processing    # one full Gold run (~4 min; the DAG must be unpaused)
 docker compose run --rm airflow-scheduler python -m pytest -q               # all tests, Spark included
 ```
 

@@ -68,7 +68,7 @@ Conventions:
 
 ```bash
 docker compose run --rm airflow-scheduler python -m pytest -q tests/test_gold.py
-docker compose run --rm airflow-scheduler airflow dags test gold_processing     # full run, ~3-5 min
+docker compose exec airflow-scheduler airflow dags trigger gold_processing   # full run, ~3-5 min (not `dags test` while the scheduler runs)
 ```
 
 * Look at the result: `pd.read_parquet("datalake_gold/governance_<stamp>.parquet")`.
