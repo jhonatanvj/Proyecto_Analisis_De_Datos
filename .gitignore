@@ -37,3 +37,5 @@ CLAUDE.md
 *.log
 *.out
 *.toc
+*.bbl
+*.blg
