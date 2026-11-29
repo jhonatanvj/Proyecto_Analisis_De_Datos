@@ -127,7 +127,8 @@ Cases found when the Silver samples were first loaded by hand (2026-11-16) and h
 * `color_code` values outside GREEN/YELLOW/ORANGE/RED are stored as NULL.
 * Quarantine payloads that are not JSON are stored as a JSON string.
 * Eruptions: `start_month` / `start_day` are filled from `start_time` according to `time_precision`; BCE eruptions keep `event_time = NULL` and `time_precision = 'bce'`.
-* `volcano_earthquake` gets one link per earthquake: the nearest volcano within the radius (Silver `nearest_vnum`).
+* `volcano_earthquake` links each earthquake to every volcano within `spatial.volcano_radius_km` (PostGIS `ST_DWithin`, geodesic distance). Quakes already loaded are linked again when a volcano arrives later or moves (`sql/007` fixed the rows loaded before this rule). `earthquake.nearest_vnum` keeps the closest one.
+* Volcanoes get `region` (USGS region), `subregion` and `observatory`; eruptions get `end_year/month/day` and `is_ongoing` from the Workshop 4 Silver columns.
 
 Tests: [`tests/test_db_loader.py`](../tests/test_db_loader.py) checks the row preparation on the recorded Silver samples, without a database. The end-to-end test (load twice, no duplicates) runs only when `VOLCANO_TEST_DSN` points to a disposable database with every `sql/*.sql` applied:
 
@@ -137,9 +138,9 @@ docker compose run --rm -e PGDATABASE=volcano_test db-migrate
 VOLCANO_TEST_DSN="host=localhost port=5433 dbname=volcano_test user=volcano password=..." pytest tests/test_db_loader.py
 ```
 
-## Still open
+## Resolved since this hand-off
 
-* `volcano_earthquake` only stores the nearest volcano; all volcanoes within the radius (many-to-many) need a PostGIS query (`ST_DWithin`) after the load.
-* `event_group` (cross-source matching) is empty: Workshop 3.
-* `--mode incremental` still downloads the full 7-day feed; using the watermark in the FDSN query (`updatedafter=<watermark>`) is Workshop 3.
-* The ER diagram should be regenerated with the 002/003 columns, `volcano_update`, `silver_load_file` and `schema_migration`.
+* Many-to-many `volcano_earthquake` with `ST_DWithin` (2026-11-29, `sql/007`).
+* `event_group` is filled by two matching rules (Workshop 3, `storage/event_groups.py`).
+* The FDSN incremental query uses the `updatedafter` watermark (Workshop 3).
+* The ER diagram source is up to date ([`er_diagram.mmd`](er_diagram.mmd)), and every column is described in [`data_dictionary.md`](data_dictionary.md).
